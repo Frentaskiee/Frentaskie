@@ -1,9 +1,6 @@
 import { fetchScores, submitScore } from "./api.js";
 import { Sfx } from "./audio.js";
 import {
-  PAUSE_BTN,
-  SOUND_BTN,
-  drawBackground,
   drawBanner,
   drawBoss,
   drawBossBar,
@@ -12,7 +9,6 @@ import {
   drawEnemy,
   drawEnemyBullet,
   drawFloatTexts,
-  drawHudButtons,
   drawLevelBar,
   drawLevelUp,
   drawParticles,
@@ -21,6 +17,9 @@ import {
   drawWeaponPips,
   levelColor,
 } from "./draw.js";
+import { fx, setTier, tierFor } from "./fx.js";
+import type { QualitySetting, Tier } from "./fx.js";
+import { Joystick } from "./joystick.js";
 import {
   BOSSES,
   ENEMIES,
@@ -28,10 +27,12 @@ import {
   SHOOTER_KINDS,
   bossHp,
   bossKind,
-  bossesBefore,
   levelCfg,
   pickKind,
 } from "./levels.js";
+import { MAPS, drawBackground, mapIndex, paintThumb } from "./maps.js";
+import { ICONS, buildScene, renderMenuGrid } from "./menu.js";
+import type { MenuState } from "./menu.js";
 import { SHIPS, drawShip, pattern, shipIndex } from "./ships.js";
 import type { ShipDef } from "./ships.js";
 import type {
@@ -45,35 +46,36 @@ import type {
   PowerUp,
   ScoreRow,
   Star,
+  View,
   WasmApi,
 } from "./types.js";
 
 const W = 360;
 const H = 560;
 const MAX_WEAPON = 4;
-const BEST_KEY = "kolibri-kosmik-best";
-const NAME_KEY = "kolibri-kosmik-name";
-const SOUND_KEY = "kolibri-kosmik-sound";
-const SHIP_KEY = "kolibri-kosmik-ship";
-const LEVEL_KEY = "kolibri-kosmik-level";
-const UNLOCK_KEY = "kolibri-kosmik-unlocked";
+const BEST_KEY = "selam-samudra-best";
+const NAME_KEY = "selam-samudra-name";
+const SOUND_KEY = "selam-samudra-sound";
+const SHIP_KEY = "selam-samudra-ship";
+const LEVEL_KEY = "selam-samudra-level";
+const UNLOCK_KEY = "selam-samudra-unlocked";
+const MAP_KEY = "selam-samudra-map";
+const QUALITY_KEY = "selam-samudra-quality";
+const AUTOTIER_KEY = "selam-samudra-autotier";
+const HAND_KEY = "selam-samudra-hand";
+const DECK_KEY = "selam-samudra-deck";
 const COMBO_WINDOW = 3; // detik untuk menyambung kombo
 const MAX_EBULLETS = 160; // batas peluru musuh di layar
-const PLAYER_MIN_Y = H * 0.45; // pesawat boleh naik sampai separuh layar
+const PLAYER_MIN_Y = H * 0.45; // kapal boleh naik sampai separuh layar
 const PLAYER_MAX_Y = H - 36;
-const TOUCH_SENS = 1.35; // geser jari sedikit, pesawat bergerak lebih jauh
+const TOUCH_SENS = 1.35; // geser jari (cadangan kalau panel kontrol disembunyikan)
 
-// Ukuran kanvas pratinjau di menu pesawat
+// Ukuran kanvas pratinjau di menu kapal
 const PW = 280;
 const PH = 170;
 
 type GameState = "menu" | "playing" | "paused" | "over";
-type View = "home" | "ships" | "levels" | "scores" | "paused" | "over";
 type Phase = "play" | "warn" | "boss" | "clear";
-type Rect = { x: number; y: number; w: number; h: number };
-
-const HEART =
-  '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 5 6.3 5c2 0 3.5 1.1 5.7 3.3C14.2 6.1 15.7 5 17.7 5 21 5 23.1 8.4 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>';
 
 const store = {
   get(key: string): string | null {
@@ -92,16 +94,29 @@ const store = {
   },
 };
 
-const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
-
-function inRect(px: number, py: number, r: Rect, pad = 6): boolean {
-  return px >= r.x - pad && px <= r.x + r.w + pad && py >= r.y - pad && py <= r.y + r.h + pad;
+// Pindahin data dari nama key lama (kolibri-kosmik-*) sekali saja,
+// supaya rekor dan level yang sudah kebuka nggak hilang.
+function migrateKeys(): void {
+  for (const k of ["best", "name", "sound", "ship", "level", "unlocked"]) {
+    const old = store.get(`kolibri-kosmik-${k}`);
+    if (old !== null && store.get(`selam-samudra-${k}`) === null) {
+      store.set(`selam-samudra-${k}`, old);
+    }
+  }
 }
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Elemen #${id} tidak ada`);
   return node as T;
+}
+
+// Tampilkan / sembunyikan elemen dengan mengganti class display-nya.
+function setShown(node: Element, show: boolean, display: string): void {
+  node.classList.toggle("hidden", !show);
+  node.classList.toggle(display, show);
 }
 
 async function loadWasm(): Promise<WasmApi> {
@@ -124,7 +139,7 @@ function vibrate(ms: number): void {
   }
 }
 
-// Bikin peluru dari pola senjata pesawat.
+// Bikin peluru dari pola senjata kapal.
 function buildShots(ship: ShipDef, weapon: number, x: number, y: number, baseDmg: number): Bullet[] {
   const dmg = Math.max(1, Math.round(baseDmg * ship.dmg));
   return pattern(ship.id, weapon).map((s) => ({
@@ -177,19 +192,33 @@ function stepBullet(b: Bullet, dt: number, targets: { x: number; y: number }[]):
 }
 
 async function main(): Promise<void> {
+  migrateKeys();
+
   // ---------- Elemen UI ----------
+  // Pemandangan dan menu digambar dulu, sebelum wasm selesai dimuat,
+  // supaya layar pertama langsung muncul.
+  buildScene(el("scene"));
+  const $menu = el("menu");
+  const $overlay = el("overlay");
+  const $stage = el("stage");
+  const $scan = el("scan");
+  const $deck = el("deck");
+  const $deckLeft = el("deck-left");
   const $score = el("score");
   const $best = el("best");
   const $lives = el("lives");
   const $level = el("level");
-  const $overlay = el("overlay");
-  const $sub = el("ov-text");
   const $play = el<HTMLButtonElement>("btn-play");
+  const $playLabel = el("play-label");
+  const $bootMsg = el("boot-msg");
   const $curShip = el("cur-ship");
+  const $curMap = el("cur-map");
   const $curLevel = el("cur-level");
-  const $sndLabel = el("snd-label");
-  const $sndWave = document.getElementById("snd-wave");
+  const $menuGrid = el("menu-grid");
   const $pauseSound = el<HTMLButtonElement>("btn-pause-sound");
+  const $hudPause = el<HTMLButtonElement>("btn-hud-pause");
+  const $hwPause = el<HTMLButtonElement>("btn-hw-pause");
+  const $hwSound = el<HTMLButtonElement>("btn-hw-sound");
   const $board = el("board");
   const $form = el<HTMLFormElement>("score-form");
   const $name = el<HTMLInputElement>("name");
@@ -200,6 +229,7 @@ async function main(): Promise<void> {
   const $shipNext = el<HTMLButtonElement>("ship-next");
   const $shipName = el("ship-name");
   const $shipRole = el("ship-role");
+  const $stats = el("stats");
   const $stPower = el("st-power");
   const $stAgile = el("st-agile");
   const $stHull = el("st-hull");
@@ -208,33 +238,78 @@ async function main(): Promise<void> {
   const $levelGrid = el("level-grid");
   const $levelInfo = el("level-info");
   const $levelPlay = el<HTMLButtonElement>("btn-level-play");
+  const $mapList = el("map-list");
+  const $mapPlay = el<HTMLButtonElement>("btn-map-play");
+
+  // ikon pixel
+  el("play-icon").innerHTML = ICONS.play;
+  $hudPause.innerHTML = ICONS.pause;
+  $hwPause.innerHTML = ICONS.pause;
+  document.querySelectorAll<HTMLElement>("[data-icon=back]").forEach((b) => (b.innerHTML = ICONS.back));
 
   // Tombol dikunci sampai game selesai dimuat, jadi tidak ada klik yang "hilang".
   $play.disabled = true;
   $levelPlay.disabled = true;
-  $play.textContent = "Memuat…";
+  $mapPlay.disabled = true;
+  $playLabel.textContent = "MEMUAT…";
 
   const wasm = await loadWasm();
   const rng = new wasm.Rng(Date.now() >>> 0);
   const sfx = new Sfx(store.get(SOUND_KEY) === "off");
 
+  // Cek tabrakan: tolak cepat dengan kotak sebelum memanggil wasm.
+  // Menyeberang JS <-> wasm itu murah tapi bukan gratis; ratusan pasangan per frame terasa di HP lemah.
+  const hit = (ax: number, ay: number, ar: number, bx: number, by: number, br: number): boolean => {
+    const rr = ar + br;
+    const dx = ax - bx;
+    if (dx > rr || dx < -rr) return false;
+    const dy = ay - by;
+    if (dy > rr || dy < -rr) return false;
+    return wasm.circles_hit(ax, ay, ar, bx, by, br);
+  };
+
   // ---------- Canvas ----------
   const canvas = el<HTMLCanvasElement>("game");
-  const maybeCtx = canvas.getContext("2d");
+  // alpha: false = peramban tidak perlu menyatukan kanvas dengan halaman di belakangnya
+  const maybeCtx = canvas.getContext("2d", { alpha: false });
   if (!maybeCtx) throw new Error("Canvas tidak didukung");
   const ctx: CanvasRenderingContext2D = maybeCtx;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = W * dpr;
-  canvas.height = H * dpr;
-  ctx.scale(dpr, dpr);
 
   const pvCanvas = el<HTMLCanvasElement>("ship-preview");
   const pvMaybe = pvCanvas.getContext("2d");
   if (!pvMaybe) throw new Error("Canvas tidak didukung");
   const pctx: CanvasRenderingContext2D = pvMaybe;
-  pvCanvas.width = PW * dpr;
-  pvCanvas.height = PH * dpr;
-  pctx.scale(dpr, dpr);
+
+  // ---------- Pengaturan ----------
+  const savedQ = store.get(QUALITY_KEY);
+  let quality: QualitySetting = savedQ === "high" || savedQ === "low" ? savedQ : "auto";
+  let autoTier: Tier = clamp(parseInt(store.get(AUTOTIER_KEY) ?? "1", 10) || 1, 0, 1) as Tier;
+  let hand: "left" | "right" = store.get(HAND_KEY) === "right" ? "right" : "left";
+  let deckMode: "auto" | "on" = store.get(DECK_KEY) === "on" ? "on" : "auto";
+
+  function sizeCanvas(cv: HTMLCanvasElement, c: CanvasRenderingContext2D, w: number, h: number): void {
+    cv.width = Math.round(w * fx.dpr);
+    cv.height = Math.round(h * fx.dpr);
+    c.setTransform(fx.dpr, 0, 0, fx.dpr, 0, 0);
+  }
+
+  function applyTier(): void {
+    setTier(quality === "auto" ? autoTier : tierFor(quality));
+    sizeCanvas(canvas, ctx, W, H);
+    sizeCanvas(pvCanvas, pctx, PW, PH);
+    setShown($scan, fx.tier === 2, "block");
+    $stage.dataset.q = String(fx.tier);
+  }
+
+  const coarse = window.matchMedia("(pointer: coarse)");
+  function applyDeck(): void {
+    setShown($deck, deckMode === "on" || coarse.matches, "flex");
+    $deckLeft.classList.toggle("flex-row-reverse", hand === "right");
+  }
+  coarse.addEventListener?.("change", applyDeck);
+
+  applyTier();
+  applyDeck();
 
   // ---------- State ----------
   let best = parseInt(store.get(BEST_KEY) ?? "0", 10) || 0;
@@ -242,11 +317,14 @@ async function main(): Promise<void> {
   $name.value = store.get(NAME_KEY) ?? "";
 
   let selShip = shipIndex(store.get(SHIP_KEY));
+  let selMap = mapIndex(store.get(MAP_KEY));
   let unlocked = clamp(parseInt(store.get(UNLOCK_KEY) ?? "1", 10) || 1, 1, LEVEL_COUNT);
   let selLevel = clamp(parseInt(store.get(LEVEL_KEY) ?? "1", 10) || 1, 1, unlocked);
-  let shipView = selShip; // pesawat yang sedang dilihat di menu
+  let shipView = selShip; // kapal yang sedang dilihat di menu
 
   let state: GameState = "menu";
+  let screen: "menu" | "game" = "menu";
+  let menuView: View = "home";
   let score = 0;
   let lives = SHIPS[selShip].lives;
   let weapon = 1;
@@ -268,20 +346,24 @@ async function main(): Promise<void> {
   let invuln = 0;
   let upFlash = 0; // sisa durasi efek naik senjata (detik)
   let shake = 0; // sisa getar layar (detik)
+  let shaking = false;
   let elapsed = 0;
+  let bgScroll = 0;
+  let overT = 0; // lama layar game over sudah dianimasikan
   let last = performance.now();
   let submitted = false;
 
   let boss: Boss | null = null;
-  let bossesDefeated = 0;
   let bossWarn = 0; // hitung mundur peringatan sebelum boss muncul
   let banner: Banner | null = null;
 
   const player = { x: W / 2, y: H - 70, r: 11, tx: W / 2, ty: H - 70 };
   const keys = { left: false, right: false, up: false, down: false };
   const pv = { t: 0, fireT: 0, bullets: [] as Bullet[] };
+  const stick = new Joystick(el("stick-zone"), el("stick-knob"));
 
-  // Bintang latar: titik kecil, makin lambat makin jauh dan makin redup.
+  // Partikel laut: titik kecil, makin lambat makin jauh dan makin redup.
+  // Diurutkan menurut kecepatan supaya penggambaran mengelompok per warna.
   const stars: Star[] = [];
   for (let i = 0; i < 70; i++) {
     stars.push({
@@ -291,32 +373,70 @@ async function main(): Promise<void> {
       size: 0.7 + rng.next_f32() * 1.2,
     });
   }
+  stars.sort((a, b) => a.speed - b.speed);
 
   const ship = (): ShipDef => SHIPS[selShip];
+  const curMap = (): (typeof MAPS)[number] => MAPS[selMap];
   const progress = (): number => Math.min(levelScore / cfg.goal, 1);
 
   // ---------- Helper UI ----------
+  // HUD hanya disentuh kalau nilainya berubah (menulis DOM tiap kill itu mahal di HP lemah).
+  let hudScore = -1;
+  let hudLives = -1;
+  let hudMax = -1;
+  let hudLevel = -1;
   function updateHud(): void {
-    $score.textContent = String(score);
-    const max = ship().lives;
-    let h = "";
-    for (let i = 0; i < max; i++) {
-      h += i < lives ? HEART : HEART.replace("<svg", '<svg class="off"');
+    if (score !== hudScore) {
+      hudScore = score;
+      $score.textContent = String(score);
     }
-    $lives.innerHTML = h;
-    $level.textContent = String(level);
+    const max = ship().lives;
+    if (lives !== hudLives || max !== hudMax) {
+      hudLives = lives;
+      hudMax = max;
+      let h = "";
+      for (let i = 0; i < max; i++) h += i < lives ? ICONS.heart : `<span class="opacity-25">${ICONS.heart}</span>`;
+      $lives.innerHTML = h;
+    }
+    if (level !== hudLevel) {
+      hudLevel = level;
+      $level.textContent = String(level);
+    }
+  }
+
+  function menuState(): MenuState {
+    return { ship: ship().name, map: curMap().name, level: selLevel, best, sound: !sfx.muted };
   }
 
   function renderHome(): void {
     $curShip.textContent = ship().name;
+    $curMap.textContent = curMap().name;
     $curLevel.textContent = String(selLevel);
+    const top = $menuGrid.scrollTop;
+    renderMenuGrid($menuGrid, menuState());
+    $menuGrid.scrollTop = top;
+  }
+
+  // Tombol pilihan (segmented) di Setelan
+  function syncSettingsUi(): void {
+    const vals: Record<string, string> = {
+      sound: sfx.muted ? "off" : "on",
+      quality,
+      hand,
+      deck: deckMode,
+    };
+    $menu.querySelectorAll<HTMLElement>("[data-setting]").forEach((g) => {
+      const cur = vals[g.dataset.setting ?? ""];
+      g.querySelectorAll<HTMLElement>("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.val === cur)));
+    });
   }
 
   function syncSoundUi(): void {
     const on = !sfx.muted;
-    $sndLabel.textContent = on ? "Suara nyala" : "Suara mati";
-    $pauseSound.textContent = on ? "Suara nyala" : "Suara mati";
-    if ($sndWave) $sndWave.style.display = on ? "" : "none";
+    $pauseSound.textContent = on ? "SUARA: ON" : "SUARA: OFF";
+    $hwSound.innerHTML = on ? ICONS.sound : ICONS.mute;
+    syncSettingsUi();
+    if (menuView === "home") renderHome();
   }
 
   function toggleSound(): void {
@@ -339,7 +459,7 @@ async function main(): Promise<void> {
     for (const row of rows) {
       const li = document.createElement("li");
       li.textContent = `${row.name} · ${row.score}`;
-      if (me && row.name.toLowerCase() === me) li.className = "me";
+      if (me && row.name.toLowerCase() === me) li.className = "font-bold text-sun";
       $board.appendChild(li);
     }
   }
@@ -352,10 +472,12 @@ async function main(): Promise<void> {
     banner = { text, sub, life, total: life, color };
   }
 
-  // ---------- Menu: pesawat ----------
+  // ---------- Menu: kapal ----------
   function bars(target: HTMLElement, value: number): void {
     let h = "";
-    for (let i = 1; i <= 5; i++) h += i <= value ? '<i class="on"></i>' : "<i></i>";
+    for (let i = 1; i <= 5; i++) {
+      h += `<i class="block h-2.5 w-5 border-2 border-ink ${i <= value ? "bg-(--accent)" : "bg-deep"}"></i>`;
+    }
     target.innerHTML = h;
   }
 
@@ -367,8 +489,8 @@ async function main(): Promise<void> {
     bars($stAgile, s.agile);
     bars($stHull, s.hull);
     $stBullet.textContent = s.bullet;
-    ($overlay.querySelector(".stats") as HTMLElement).style.setProperty("--accent", s.accent);
-    $pick.textContent = shipView === selShip ? "Dipakai" : "Pilih";
+    $stats.style.setProperty("--accent", s.accent);
+    $pick.textContent = shipView === selShip ? "DIPAKAI" : "PILIH";
     $pick.disabled = shipView === selShip;
     pv.t = 0;
     pv.fireT = 0;
@@ -388,7 +510,7 @@ async function main(): Promise<void> {
     showView("home");
   }
 
-  // Pratinjau: pesawat menembak terus, level senjata berganti tiap beberapa detik.
+  // Pratinjau: kapal menembak terus, level senjata berganti tiap beberapa detik.
   function drawPreview(dt: number): void {
     const s = SHIPS[shipView];
     pv.t += dt;
@@ -409,25 +531,23 @@ async function main(): Promise<void> {
     }
     drawShip(pctx, s.id, PW / 2, py + Math.sin(pv.t * 2) * 3, pv.t, lv, false);
 
-    pctx.fillStyle = "rgba(148, 163, 184, 0.9)";
-    pctx.font = "600 11px system-ui, sans-serif";
+    pctx.fillStyle = "rgba(233, 255, 246, 0.9)";
+    pctx.font = "8px 'Press Start 2P', ui-monospace, monospace";
     pctx.textAlign = "left";
-    pctx.fillText(`Senjata ${lv}`, 10, 18);
+    pctx.fillText(`SENJATA ${lv}`, 10, 18);
   }
 
   // ---------- Menu: level ----------
+  const LV_BASE = "pixel-btn relative py-2.5 font-pixel text-[10px] after:absolute after:right-1 after:top-1 after:size-1.5";
   function renderLevels(): void {
-    $levelGrid.innerHTML = "";
+    let h = "";
     for (let i = 1; i <= LEVEL_COUNT; i++) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = String(i);
-      b.dataset.level = String(i);
-      b.disabled = i > unlocked;
-      if (i === selLevel) b.classList.add("sel");
-      if (levelCfg(i).boss) b.classList.add("boss");
-      $levelGrid.appendChild(b);
+      const boss = levelCfg(i).boss;
+      h +=
+        `<button type="button" data-level="${i}" ${i > unlocked ? "disabled" : ""} ` +
+        `class="${LV_BASE} ${i === selLevel ? "bg-sun text-ink" : "bg-deep text-foam"} ${boss ? "after:bg-coral" : ""}">${i}</button>`;
     }
+    $levelGrid.innerHTML = h;
     const c = levelCfg(selLevel);
     $levelInfo.textContent = `Level ${selLevel} · ${c.name}${c.boss ? " · Bos" : ""}`;
   }
@@ -439,21 +559,69 @@ async function main(): Promise<void> {
     renderLevels();
   }
 
-  // ---------- Pindah layar menu ----------
+  // ---------- Menu: map ----------
+  let mapsBuilt = false;
+  function buildMapCards(): void {
+    mapsBuilt = true;
+    $mapList.innerHTML = MAPS.map(
+      (m, i) =>
+        `<button type="button" data-map="${i}" aria-pressed="false" class="pixel-btn group flex shrink-0 items-center gap-3 bg-deep p-2 text-left aria-pressed:bg-sun aria-pressed:text-ink">` +
+        `<canvas width="112" height="176" class="h-[88px] w-14 shrink-0 border-4 border-ink" data-thumb="${i}"></canvas>` +
+        `<span class="min-w-0 flex-1"><span class="block font-pixel text-[10px] leading-snug">${m.name}</span>` +
+        `<span class="mt-1.5 block text-[11px] leading-snug opacity-75">${m.desc}</span>` +
+        `<span class="mt-2 inline-block border-2 border-ink bg-ink/40 px-1.5 py-0.5 font-pixel text-[7px] group-aria-pressed:bg-ink group-aria-pressed:text-sun">${m.tag.toUpperCase()}</span></span>` +
+        `<span class="hidden font-pixel text-[8px] group-aria-pressed:block">DIPILIH</span></button>`,
+    ).join("");
+    $mapList.querySelectorAll<HTMLCanvasElement>("canvas[data-thumb]").forEach((cv) => paintThumb(cv, MAPS[Number(cv.dataset.thumb)]));
+  }
+
+  function renderMaps(): void {
+    if (!mapsBuilt) buildMapCards();
+    $mapList.querySelectorAll<HTMLElement>("button[data-map]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.map) === selMap)));
+  }
+
+  function selectMap(i: number): void {
+    selMap = clamp(i, 0, MAPS.length - 1);
+    store.set(MAP_KEY, MAPS[selMap].id);
+    renderMaps();
+  }
+
+  // ---------- Pindah layar ----------
   function showView(v: View): void {
-    if (v === "home" || v === "ships" || v === "levels" || v === "scores") {
-      if (state !== "playing" && state !== "paused") state = "menu";
+    if (v === "paused" || v === "over") {
+      // di atas layar game
+      screen = "game";
+      setShown($menu, false, "block");
+      setShown($overlay, true, "grid");
+      $overlay.querySelectorAll<HTMLElement>("[data-v]").forEach((n) => setShown(n, n.dataset.v === v, "block"));
+      return;
     }
+    // layar menu penuh
+    if (state !== "playing" && state !== "paused") state = "menu";
     if (v === "home" && (enemies.length > 0 || eBullets.length > 0 || boss)) reset();
-    $overlay.dataset.view = v;
-    $overlay.classList.remove("hidden");
+    screen = "menu";
+    menuView = v;
+    clearShake();
+    stick.release();
+    setShown($overlay, false, "grid");
+    setShown($menu, true, "block");
+    $menu.querySelectorAll<HTMLElement>("[data-v]").forEach((n) => setShown(n, n.dataset.v === v, "flex"));
     if (v === "home") renderHome();
     if (v === "ships") {
       shipView = selShip;
       renderShip();
     }
     if (v === "levels") renderLevels();
+    if (v === "maps") renderMaps();
     if (v === "scores") void refreshBoard();
+    if (v === "settings") syncSettingsUi();
+  }
+
+  function clearShake(): void {
+    if (shaking) {
+      canvas.style.transform = "";
+      shaking = false;
+    }
   }
 
   // ---------- Alur game ----------
@@ -475,7 +643,6 @@ async function main(): Promise<void> {
     combo = 0;
     comboTimer = 0;
     boss = null;
-    bossesDefeated = bossesBefore(level);
     bossWarn = 0;
     banner = null;
     spawnTimer = 0.8;
@@ -488,6 +655,7 @@ async function main(): Promise<void> {
     player.x = player.tx = W / 2;
     player.y = player.ty = H - 70;
     sfx.setIntense(false);
+    clearShake();
     updateHud();
   }
 
@@ -506,8 +674,12 @@ async function main(): Promise<void> {
     sfx.unlock();
     reset();
     state = "playing";
-    $overlay.classList.add("hidden");
+    screen = "game";
+    setShown($menu, false, "block");
+    setShown($overlay, false, "grid");
     startLevel(selLevel);
+    resetPerfWindow();
+    last = performance.now();
     sfx.start();
     sfx.startMusic();
   }
@@ -516,6 +688,8 @@ async function main(): Promise<void> {
     if (state !== "playing") return;
     state = "paused";
     keys.left = keys.right = keys.up = keys.down = false;
+    stick.release();
+    clearShake();
     sfx.stopMusic();
     sfx.pause();
     showView("paused");
@@ -524,7 +698,9 @@ async function main(): Promise<void> {
   function resume(): void {
     state = "playing";
     invuln = Math.max(invuln, 1.2); // jeda napas sebelum musuh kembali berbahaya
-    $overlay.classList.add("hidden");
+    setShown($overlay, false, "grid");
+    resetPerfWindow();
+    last = performance.now();
     sfx.resume();
     sfx.startMusic();
   }
@@ -538,6 +714,8 @@ async function main(): Promise<void> {
 
   function endGame(): void {
     state = "over";
+    overT = 0;
+    stick.release();
     sfx.stopMusic();
     sfx.over();
     const record = score > 0 && score > best;
@@ -547,17 +725,19 @@ async function main(): Promise<void> {
       store.set(BEST_KEY, String(best));
     }
     submitted = false;
-    $overTitle.textContent = "Game over";
+    $overTitle.textContent = "GAME OVER";
     $overText.textContent = record
       ? `Rekor baru: ${score} · Level ${level}`
       : `Skor ${score} · Rekor ${best} · Level ${level}`;
-    $form.classList.toggle("hidden", score === 0);
+    setShown($form, score > 0, "flex");
     showView("over");
   }
 
   // ---------- Aksi dalam game ----------
   function burst(x: number, y: number, color: string, count = 10): void {
-    for (let i = 0; i < count; i++) {
+    // HP lemah: lebih sedikit percikan, dan jumlah total dibatasi
+    const n = Math.min(Math.max(1, Math.round(count * fx.burstScale)), fx.maxParticles - particles.length);
+    for (let i = 0; i < n; i++) {
       const a = rng.next_f32() * Math.PI * 2;
       const s = 40 + rng.next_f32() * 140;
       particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5, color });
@@ -945,7 +1125,6 @@ async function main(): Promise<void> {
   function killBoss(b: Boss): void {
     const name = BOSSES[b.kind]?.name ?? "Bos";
     boss = null;
-    bossesDefeated++;
     award(500, b.x, b.y, "#fbbf24");
     for (let i = 0; i < 6; i++) {
       burst(b.x + (rng.next_f32() - 0.5) * 80, b.y + (rng.next_f32() - 0.5) * 50, "#fbbf24", 24);
@@ -975,11 +1154,21 @@ async function main(): Promise<void> {
   }
 
   function scrollStars(dt: number): void {
+    const m = curMap();
+    bgScroll = (bgScroll + m.scroll * dt) % H;
     for (const s of stars) {
-      s.y += s.speed * dt;
-      if (s.y > H) {
-        s.y = -4;
-        s.x = rng.next_f32() * W;
+      if (m.rise) {
+        s.y -= s.speed * dt;
+        if (s.y < -4) {
+          s.y = H + 4;
+          s.x = rng.next_f32() * W;
+        }
+      } else {
+        s.y += s.speed * dt;
+        if (s.y > H) {
+          s.y = -4;
+          s.x = rng.next_f32() * W;
+        }
       }
     }
   }
@@ -1021,10 +1210,11 @@ async function main(): Promise<void> {
       if (comboTimer <= 0) combo = 0;
     }
 
-    // gerak pesawat: keyboard menggeser target, lalu pesawat menyusul halus
+    // gerak kapal: keyboard menggeser target, lalu kapal menyusul halus
     const sh = ship();
-    const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    const dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+    // joystick analog (-1..1) digabung dengan keyboard
+    const dx = clamp((keys.right ? 1 : 0) - (keys.left ? 1 : 0) + stick.x, -1, 1);
+    const dy = clamp((keys.down ? 1 : 0) - (keys.up ? 1 : 0) + stick.y, -1, 1);
     if (dx !== 0 || dy !== 0) {
       const k = sh.agility / 22;
       player.tx += dx * 340 * k * dt;
@@ -1153,7 +1343,7 @@ async function main(): Promise<void> {
       let removed = false;
 
       const bs = boss;
-      if (bs && !b.hits.includes(bs) && wasm.circles_hit(b.x, b.y, b.r, bs.x, bs.y, bs.r)) {
+      if (bs && !b.hits.includes(bs) && hit(b.x, b.y, b.r, bs.x, bs.y, bs.r)) {
         bs.hp -= b.dmg;
         bs.flash = 0.06;
         sfx.hit();
@@ -1171,7 +1361,7 @@ async function main(): Promise<void> {
       for (let j = enemies.length - 1; j >= 0; j--) {
         const e = enemies[j];
         if (b.hits.includes(e)) continue;
-        if (!wasm.circles_hit(b.x, b.y, b.r, e.x, e.y, e.r)) continue;
+        if (!hit(b.x, b.y, b.r, e.x, e.y, e.r)) continue;
 
         e.hp -= b.dmg;
         e.flash = 0.08;
@@ -1188,11 +1378,11 @@ async function main(): Promise<void> {
       }
     }
 
-    // musuh nabrak pesawat
+    // musuh nabrak kapal
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
       if (invuln > 0) break;
-      if (wasm.circles_hit(player.x, player.y, player.r, e.x, e.y, e.r * 0.8)) {
+      if (hit(player.x, player.y, player.r, e.x, e.y, e.r * 0.8)) {
         burst(e.x, e.y, ENEMIES[e.kind].color, 14);
         enemies.splice(i, 1);
         hurtPlayer();
@@ -1200,13 +1390,13 @@ async function main(): Promise<void> {
       }
     }
 
-    // boss nabrak pesawat (pedang marlin menjulur ke bawah)
+    // boss nabrak kapal (pedang marlin menjulur ke bawah)
     if (boss && !boss.entering && invuln <= 0) {
-      let touch = wasm.circles_hit(player.x, player.y, player.r, boss.x, boss.y, boss.r * 0.8);
+      let touch = hit(player.x, player.y, player.r, boss.x, boss.y, boss.r * 0.8);
       if (!touch && boss.kind === 1) {
         const sy = boss.y + boss.r * 0.9;
         for (const f of [0.6, 1.2, 1.65]) {
-          if (wasm.circles_hit(player.x, player.y, player.r, boss.x, sy + boss.r * f, 7)) touch = true;
+          if (hit(player.x, player.y, player.r, boss.x, sy + boss.r * f, 7)) touch = true;
         }
       }
       if (touch) {
@@ -1224,7 +1414,7 @@ async function main(): Promise<void> {
         eBullets.splice(i, 1);
         continue;
       }
-      if (invuln <= 0 && wasm.circles_hit(player.x, player.y, player.r * 0.8, b.x, b.y, b.r)) {
+      if (invuln <= 0 && hit(player.x, player.y, player.r * 0.8, b.x, b.y, b.r)) {
         burst(b.x, b.y, "#f87171", 10);
         eBullets.splice(i, 1);
         hurtPlayer();
@@ -1236,7 +1426,7 @@ async function main(): Promise<void> {
     for (let i = powerups.length - 1; i >= 0; i--) {
       const p = powerups[i];
       p.y += p.vy * dt;
-      if (wasm.circles_hit(player.x, player.y, player.r + 8, p.x, p.y, p.r)) {
+      if (hit(player.x, player.y, player.r + 8, p.x, p.y, p.r)) {
         if (weapon < MAX_WEAPON) {
           weapon++;
           upFlash = 0.8;
@@ -1259,15 +1449,10 @@ async function main(): Promise<void> {
 
   // ---------- Gambar ----------
   function draw(): void {
-    ctx.clearRect(0, 0, W, H);
-    ctx.save();
-    if (shake > 0) {
-      const m = Math.min(shake, 0.5) * 14;
-      ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
-    }
-
-    drawBackground(ctx, W, H);
-    drawStars(ctx, stars);
+    const m = curMap();
+    // Latar sudah menutup seluruh kanvas, jadi tidak perlu clearRect.
+    drawBackground(ctx, W, H, m, bgScroll);
+    drawStars(ctx, stars, m.dot, fx.stars);
     for (const p of powerups) drawPowerUp(ctx, p, elapsed);
     for (const e of enemies) drawEnemy(ctx, e, elapsed);
     if (boss) drawBoss(ctx, boss, elapsed);
@@ -1277,13 +1462,10 @@ async function main(): Promise<void> {
     for (const b of eBullets) drawEnemyBullet(ctx, b, elapsed);
 
     const ghost = invuln > 0 && Math.floor(elapsed * 16) % 2 === 0;
-    const idleBob = state === "menu" || state === "over" ? Math.sin(elapsed * 2) * 5 : 0;
-    drawShip(ctx, ship().id, player.x, player.y + idleBob, elapsed, weapon, ghost);
+    drawShip(ctx, ship().id, player.x, player.y, elapsed, weapon, ghost);
     if (upFlash > 0) drawLevelUp(ctx, player.x, player.y, 1 - upFlash / 0.8, weapon);
     drawFloatTexts(ctx, floats);
-    ctx.restore();
 
-    // lapisan HUD tidak ikut bergetar
     if (state === "playing" || state === "paused") {
       const ratio = phase === "play" ? progress() : 1;
       drawLevelBar(ctx, W, ratio, phase === "boss" || phase === "warn" ? "#f43f5e" : "#67e8f9");
@@ -1292,21 +1474,75 @@ async function main(): Promise<void> {
     drawCombo(ctx, W, combo, comboMultiplier(combo), comboTimer / COMBO_WINDOW);
     if (boss) drawBossBar(ctx, boss);
     if (banner) drawBanner(ctx, W, H, banner);
-    if (state === "playing") drawHudButtons(ctx, !sfx.muted);
+
+    // Getar layar lewat CSS transform (digerakkan GPU), bukan translate di kanvas.
+    if (shake > 0) {
+      const mag = Math.min(shake, 0.5) * 14;
+      canvas.style.transform = `translate3d(${((Math.random() - 0.5) * mag).toFixed(1)}px, ${((Math.random() - 0.5) * mag).toFixed(1)}px, 0)`;
+      shaking = true;
+    } else {
+      clearShake();
+    }
   }
 
-  // Satu loop untuk semua keadaan, jadi nggak ada loop ganda.
+  // ---------- Kualitas otomatis ----------
+  // Pantau rata-rata waktu frame; kalau terus lambat, turunkan satu tingkat dan
+  // ingat pilihannya, jadi HP yang lemah langsung mulai di tingkat yang pas.
+  let ftSum = 0;
+  let ftN = 0;
+  let ftSkip = 0;
+  let slowWindows = 0;
+  function resetPerfWindow(): void {
+    ftSum = 0;
+    ftN = 0;
+    ftSkip = 45; // abaikan frame awal (pembuatan sprite dan latar)
+    slowWindows = 0;
+  }
+  function watchPerf(rawDt: number): void {
+    if (quality !== "auto" || fx.tier === 0) return;
+    if (ftSkip > 0) {
+      ftSkip--;
+      return;
+    }
+    if (rawDt > 0.25) return; // tab sempat tertidur, bukan tanda HP lemah
+    ftSum += rawDt;
+    if (++ftN < 100) return;
+    slowWindows = ftSum / ftN > 0.0245 ? slowWindows + 1 : 0; // di bawah ~40 fps
+    ftSum = 0;
+    ftN = 0;
+    if (slowWindows >= 2) {
+      autoTier = (fx.tier - 1) as Tier;
+      store.set(AUTOTIER_KEY, String(autoTier));
+      applyTier();
+      slowWindows = 0;
+      ftSkip = 45;
+    }
+  }
+
+  // Satu loop untuk semua keadaan. Saat menu terbuka, kanvas game tidak digambar sama sekali.
   function frame(now: number): void {
-    const dt = Math.min((now - last) / 1000, 0.05);
-    last = now;
-    if (state === "playing") update(dt);
-    else if (state !== "paused") idle(dt);
-    draw();
-    if ($overlay.dataset.view === "ships" && !$overlay.classList.contains("hidden")) drawPreview(dt);
     requestAnimationFrame(frame);
+    const rawDt = (now - last) / 1000;
+    last = now;
+    const dt = Math.min(rawDt, 0.05);
+
+    if (screen === "menu") {
+      if (menuView === "ships") drawPreview(dt);
+      return;
+    }
+    if (state === "playing") {
+      update(dt);
+      draw();
+      watchPerf(rawDt);
+    } else if (state === "over" && overT < 1.6) {
+      // animasi ledakan sebentar, lalu berhenti (kanvas tetap menampilkan frame terakhir)
+      overT += dt;
+      idle(dt);
+      draw();
+    }
   }
 
-  // ---------- Input: sentuh dan mouse ----------
+  // ---------- Input: mouse (desktop) ----------
   function toLogical(e: PointerEvent): { x: number; y: number } {
     const r = canvas.getBoundingClientRect();
     return {
@@ -1315,29 +1551,21 @@ async function main(): Promise<void> {
     };
   }
 
-  // Sentuh: geser jari = geser pesawat (relatif), jadi jari nggak menutupi
-  // pesawat dan nggak ada lompatan saat jari menyentuh layar.
-  // Mouse: pesawat mengikuti kursor tanpa perlu klik.
+  // Mouse: kapal mengikuti kursor. Sentuh langsung ke layar hanya dipakai kalau
+  // panel kontrol sedang disembunyikan (geser relatif, jari tidak lompat).
   let drag: { id: number; sx: number; sy: number; tx0: number; ty0: number } | null = null;
 
   canvas.addEventListener("pointerdown", (e) => {
-    const p = toLogical(e);
     sfx.unlock();
     if (state !== "playing") return;
-    if (inRect(p.x, p.y, PAUSE_BTN)) {
-      pause();
-      return;
-    }
-    if (inRect(p.x, p.y, SOUND_BTN)) {
-      toggleSound();
-      return;
-    }
+    const p = toLogical(e);
     if (e.pointerType === "mouse") {
       player.tx = p.x;
       player.ty = p.y - 28;
       clampTarget();
       return;
     }
+    if (!$deck.classList.contains("hidden")) return; // joystick yang dipakai
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
@@ -1348,14 +1576,15 @@ async function main(): Promise<void> {
 
   canvas.addEventListener("pointermove", (e) => {
     if (state !== "playing") return;
-    const p = toLogical(e);
     if (e.pointerType === "mouse") {
+      const p = toLogical(e);
       player.tx = p.x;
       player.ty = p.y - 28;
       clampTarget();
       return;
     }
     if (!drag || drag.id !== e.pointerId) return;
+    const p = toLogical(e);
     player.tx = drag.tx0 + (p.x - drag.sx) * TOUCH_SENS;
     player.ty = drag.ty0 + (p.y - drag.sy) * TOUCH_SENS;
     clampTarget();
@@ -1383,14 +1612,11 @@ async function main(): Promise<void> {
     S: "down",
   };
 
-  const currentView = (): string => $overlay.dataset.view ?? "home";
-  const menuOpen = (): boolean => !$overlay.classList.contains("hidden");
-
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement) return;
 
-    // menu pesawat: panah kiri/kanan ganti pesawat
-    if (menuOpen() && currentView() === "ships") {
+    // menu kapal: panah kiri/kanan ganti kapal
+    if (screen === "menu" && menuView === "ships") {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         moveShip(-1);
@@ -1411,10 +1637,9 @@ async function main(): Promise<void> {
     }
     if (e.key === "Escape" || e.key === "p" || e.key === "P") {
       e.preventDefault();
-      const v = currentView();
       if (state === "playing") pause();
       else if (state === "paused") resume();
-      else if (v === "ships" || v === "levels" || v === "scores") showView("home");
+      else if (screen === "menu" && menuView !== "home") showView("home");
       return;
     }
     if (e.key === "m" || e.key === "M") {
@@ -1437,13 +1662,17 @@ async function main(): Promise<void> {
     if (document.hidden) pause();
   });
 
+  // Browser baru boleh memutar audio setelah ada sentuhan pertama.
+  document.addEventListener("pointerdown", () => sfx.unlock(), { passive: true });
+
   // ---------- Input: menu ----------
   function onPrimary(): void {
-    const v = currentView();
     if (state === "playing") return;
     if (state === "paused") resume();
-    else if (v === "ships") {
+    else if (screen === "menu" && menuView === "ships") {
       if (shipView !== selShip) pickShip();
+    } else if (screen === "menu" && menuView === "maps") {
+      start();
     } else start();
   }
 
@@ -1452,13 +1681,16 @@ async function main(): Promise<void> {
     selectLevel(selLevel);
     start();
   });
+  $mapPlay.addEventListener("click", start);
   el("btn-resume").addEventListener("click", resume);
   el("btn-quit").addEventListener("click", toMenu);
   el("btn-retry").addEventListener("click", start);
   el("btn-menu").addEventListener("click", toMenu);
   el("btn-over-board").addEventListener("click", () => showView("scores"));
-  el("btn-sound").addEventListener("click", toggleSound);
   $pauseSound.addEventListener("click", toggleSound);
+  $hwSound.addEventListener("click", toggleSound);
+  $hwPause.addEventListener("click", pause);
+  $hudPause.addEventListener("click", pause);
   $shipPrev.addEventListener("click", () => moveShip(-1));
   $shipNext.addEventListener("click", () => moveShip(1));
   $pick.addEventListener("click", pickShip);
@@ -1466,21 +1698,53 @@ async function main(): Promise<void> {
   $levelGrid.addEventListener("click", (ev) => {
     const b = (ev.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
-    sfx.unlock();
     selectLevel(parseInt(b.dataset.level ?? "1", 10));
   });
 
-  // Tombol dengan data-go pindah ke layar lain (beranda, pesawat, level, skor).
-  $overlay.addEventListener("click", (ev) => {
+  $mapList.addEventListener("click", (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLElement>("button[data-map]");
+    if (b) selectMap(Number(b.dataset.map));
+  });
+
+  // Satu pendengar untuk seluruh menu: tombol data-go pindah layar, data-act aksi langsung.
+  $menu.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement;
     const go = target.closest<HTMLElement>("[data-go]");
     if (go) {
-      sfx.unlock();
       showView(go.dataset.go as View);
       return;
     }
-    // ketuk di area kosong kartu jeda untuk lanjut
-    if (currentView() === "paused" && !target.closest("button")) resume();
+    const act = target.closest<HTMLElement>("[data-act]");
+    if (act?.dataset.act === "sound") {
+      toggleSound();
+      return;
+    }
+    // tombol pilihan di Setelan
+    const seg = target.closest<HTMLElement>("[data-setting] button");
+    const group = seg?.parentElement?.dataset.setting;
+    if (!seg || !group) return;
+    const val = seg.dataset.val;
+    if (group === "sound") {
+      if ((val === "off") !== sfx.muted) toggleSound();
+    } else if (group === "quality" && (val === "auto" || val === "high" || val === "low")) {
+      quality = val;
+      store.set(QUALITY_KEY, val);
+      applyTier();
+    } else if (group === "hand" && (val === "left" || val === "right")) {
+      hand = val;
+      store.set(HAND_KEY, val);
+      applyDeck();
+    } else if (group === "deck" && (val === "auto" || val === "on")) {
+      deckMode = val;
+      store.set(DECK_KEY, val);
+      applyDeck();
+    }
+    syncSettingsUi();
+  });
+
+  // ketuk di luar kartu jeda untuk lanjut
+  $overlay.addEventListener("click", (ev) => {
+    if (state === "paused" && ev.target === $overlay) resume();
   });
 
   $form.addEventListener("submit", async (e) => {
@@ -1494,7 +1758,7 @@ async function main(): Promise<void> {
     const ok = await submitScore(name, score);
     if (ok) {
       $overText.textContent = "Skor terkirim.";
-      $form.classList.add("hidden");
+      setShown($form, false, "flex");
     } else {
       $overText.textContent = "Gagal kirim, coba lagi.";
       submitted = false;
@@ -1504,11 +1768,12 @@ async function main(): Promise<void> {
 
   // ---------- Mulai ----------
   reset();
-  showView("home");
   syncSoundUi();
+  showView("home");
   $play.disabled = false;
   $levelPlay.disabled = false;
-  $play.textContent = "Main";
+  $mapPlay.disabled = false;
+  $playLabel.textContent = "MAIN";
   void refreshBoard();
   last = performance.now();
   requestAnimationFrame(frame);
@@ -1516,12 +1781,16 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error(err);
-  const msg = document.getElementById("ov-text");
-  if (msg) msg.textContent = "Gagal memuat game. Muat ulang halaman.";
+  const msg = document.getElementById("boot-msg");
+  if (msg) {
+    msg.textContent = "Gagal memuat game. Muat ulang halaman.";
+    msg.classList.remove("hidden");
+  }
   const btn = document.getElementById("btn-play") as HTMLButtonElement | null;
+  const label = document.getElementById("play-label");
   if (btn) {
     btn.disabled = false;
-    btn.textContent = "Muat ulang";
+    if (label) label.textContent = "MUAT ULANG";
     btn.onclick = () => location.reload();
   }
 });

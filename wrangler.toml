@@ -1,6 +1,6 @@
 name = "tangkap-bintang"
 main = "worker/index.ts"
-compatibility_date = "2025-06-01"
+compatibility_date = "2026-12-01"
 
 [assets]
 directory = "./public"
@@ -9,3 +9,10 @@ directory = "./public"
 binding = "DB"
 database_name = "tangkap-bintang-db"
 database_id = "fee38d7e-f175-48c1-82e4-347443638c59"
+
+# Rate limit kiriman skor: maksimal 5 per menit per IP.
+# period cuma boleh 10 atau 60 detik.
+[[ratelimits]]
+name = "SCORE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }

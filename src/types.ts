@@ -75,7 +75,7 @@ export interface Bullet {
   dmg: number;
   level: number; // level senjata saat ditembakkan
   kind: BulletKind;
-  accent: string; // warna utama peluru (ikut pesawat)
+  accent: string; // warna utama peluru (ikut kapal)
   pierce: number; // sisa musuh yang bisa ditembus
   homing: boolean;
   wave: number; // lebar gelombang (peluru petir), 0 = lurus
@@ -123,12 +123,13 @@ export interface WasmApi {
     by: number,
     br: number,
   ) => boolean;
-  enemy_speed: (score: number) => number;
-  spawn_interval: (score: number) => number;
-  enemy_kind: (score: number, roll: number) => number;
-  enemy_hp: (kind: number) => number;
-  enemy_points: (kind: number) => number;
   fire_interval: (level: number) => number;
   bullet_damage: (level: number) => number;
   Rng: new (seed: number) => { next_f32(): number };
 }
+
+
+// Layar menu (satu layar penuh) dan layar di atas game (jeda, game over).
+export type MenuView = "home" | "ships" | "levels" | "maps" | "scores" | "settings";
+export type OverlayView = "paused" | "over";
+export type View = MenuView | OverlayView;

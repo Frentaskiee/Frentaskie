@@ -1,16 +1,21 @@
-# Tangkap Bintang v2
+# Selam Samudra
 
-Game arcade web. Logika di TypeScript, fisika di Rust (WebAssembly),
-leaderboard di Cloudflare Worker + D1.
+Game arcade web bertema retro laut. Logika di TypeScript, fisika di Rust
+(WebAssembly), tampilan di Tailwind CSS v4, leaderboard di Cloudflare Worker + D1.
 
 ## Jalanin
 
 ```
 npm install
 npm run db:local
-npm run build
+npm run build      # Rust -> wasm, Tailwind -> public/app.css, TypeScript -> public/js
 npm run dev
 ```
+
+Saat mengubah tampilan, jalankan `npm run watch:css` di terminal lain supaya
+`public/app.css` ikut diperbarui. Tailwind memindai `public/index.html` dan semua
+`src/*.ts`, jadi class yang ditulis di string TypeScript juga ikut terbaca
+(tulis nama class utuh, jangan disambung-sambung).
 
 ## Deploy
 
@@ -19,18 +24,51 @@ npm run db:remote
 npm run deploy
 ```
 
-## Isi game
+## Struktur
 
-Selam Samudra: game arcade kapal selam. Tembakan otomatis, tugasmu menghindar.
+| File | Isi |
+| --- | --- |
+| `src/input.css` | Tailwind v4: warna/font/animasi tema (`@theme`) dan komponen pixel (`pixel-box`, `pixel-btn`, ...) |
+| `public/index.html` | Layar game (HUD, kanvas, panel kontrol arcade) dan layar menu |
+| `src/menu.ts` | Daftar menu beranda (`MENU_ITEMS`) + pemandangan retro laut |
+| `src/maps.ts` | Daftar map (`MAPS`) + pelukis latar |
+| `src/joystick.ts` | Joystick analog di panel kontrol |
+| `src/fx.ts` | Tingkat kualitas render + sprite cache |
+| `src/main.ts` | Alur game, menu, input |
+| `src/draw.ts`, `src/ships.ts` | Gambar musuh, bos, peluru, kapal |
 
-Kapal selam (menu Pesawat): Kolibri, Hiu, Paus, Siluman, Belut.
-Tiap kapal punya nyawa, hitbox, kelincahan, dan peluru sendiri
-(gelembung, harpun, gelembung besar tembus, torpedo pelacak, sengatan listrik).
-Data dan pola tembakan ada di `src/ships.ts`.
+## Menambah menu
 
-Level (menu Level): 15 level, makin cepat dan padat. Bos di akhir level 5
-(Anomali Ikan), 10 (Anomali Marlin), dan 15 (Anomali Kraken), lalu berulang
-tiap 5 level dengan HP lebih besar. Level berikutnya terbuka setelah level
-sebelumnya tamat. Atur musuh, kecepatan, dan HP bos di `src/levels.ts`.
+Tambah satu objek di `MENU_ITEMS` (`src/menu.ts`). Isi `go` untuk membuka layar
+menu lain, `act` untuk aksi langsung, atau `soon: true` untuk tombol terkunci.
+Daftar menu otomatis scroll kalau isinya banyak.
 
-Musuh: teri, ubur, nautilus, pemancing, barakuda, cumi, ranjau.
+## Menambah map
+
+Tambah satu objek di `MAPS` (`src/maps.ts`): warna laut, warna partikel, jenis
+dekorasi (`coral | kelp | ice | rock | plank | glow`), dan kecepatan gulir.
+Kartu di menu Map dan thumbnail-nya dibuat otomatis. Map saat ini hanya mengubah
+tampilan; efek gameplay per map bisa ditambahkan sebagai field baru di `MapDef`.
+
+## Kontrol
+
+- Layar sentuh: joystick di panel bawah (posisi kiri/kanan di Setelan), tombol
+  merah = jeda, tombol kuning = suara. Tembakan otomatis.
+- Desktop: panah/WASD atau mouse, `P`/`Esc` jeda, `M` suara. Panel kontrol
+  disembunyikan otomatis; bisa dipaksa tampil di Setelan > Panel kontrol.
+
+## Performa (HP lemah)
+
+- Peluru dan peluru musuh digambar dari sprite yang dilukis sekali, bukan
+  gradient + `shadowBlur` per peluru per frame.
+- Latar dirender sekali ke kanvas luar-layar; tiap frame hanya `drawImage`.
+- Kanvas game tidak digambar sama sekali saat menu terbuka atau game dijeda.
+- Getar layar lewat CSS transform; tombol HUD pindah ke DOM; HUD hanya disentuh
+  saat nilainya berubah.
+- Tanpa `backdrop-filter` dan animasi `box-shadow`; animasi CSS hanya transform/opacity.
+- Kualitas: Hemat / Otomatis / Tinggi (Setelan). Otomatis menurunkan sendiri kalau
+  rata-rata frame di bawah ~40 fps dan mengingat pilihannya.
+- Cek tabrakan memakai tolak-cepat berbasis kotak sebelum memanggil wasm.
+
+Font pixel (Press Start 2P) dimuat dari Google Fonts tanpa memblokir tampilan;
+kalau gagal dimuat, game memakai font monospace bawaan.

@@ -11,6 +11,9 @@ echo "==> Build Rust ke WebAssembly"
 npx wasm-pack build wasm --target web --release --out-dir ../public/pkg
 rm -f public/pkg/.gitignore public/pkg/package.json public/pkg/README.md
 
+echo "==> Build Tailwind CSS"
+npx tailwindcss -i src/input.css -o public/app.css --minify
+
 echo "==> Compile TypeScript"
 npx tsc -p tsconfig.json
 

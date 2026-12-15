@@ -35,52 +35,6 @@ pub fn circles_hit(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32) -> bool
     dx * dx + dy * dy <= r * r
 }
 
-/// Kecepatan turun musuh makin naik seiring skor.
-#[wasm_bindgen]
-pub fn enemy_speed(score: u32) -> f32 {
-    (90.0 + score as f32 * 0.15).min(260.0)
-}
-
-/// Jeda antar kemunculan musuh makin pendek seiring skor.
-#[wasm_bindgen]
-pub fn spawn_interval(score: u32) -> f32 {
-    (1.1 - score as f32 * 0.0006).max(0.35)
-}
-
-/// Pilih jenis musuh: 0 = scout, 1 = penyelinap, 2 = tank.
-#[wasm_bindgen]
-pub fn enemy_kind(score: u32, roll: f32) -> u8 {
-    let tank = ((score as f32 - 150.0).max(0.0) * 0.0004).min(0.25);
-    let zigzag = (0.1 + score as f32 * 0.0006).min(0.4);
-    if roll < tank {
-        2
-    } else if roll < tank + zigzag {
-        1
-    } else {
-        0
-    }
-}
-
-/// Jumlah nyawa tiap jenis musuh.
-#[wasm_bindgen]
-pub fn enemy_hp(kind: u8) -> u32 {
-    match kind {
-        2 => 4,
-        1 => 2,
-        _ => 1,
-    }
-}
-
-/// Poin tiap jenis musuh.
-#[wasm_bindgen]
-pub fn enemy_points(kind: u8) -> u32 {
-    match kind {
-        2 => 40,
-        1 => 20,
-        _ => 10,
-    }
-}
-
 /// Jeda antar tembakan menurut level peluru.
 #[wasm_bindgen]
 pub fn fire_interval(level: u32) -> f32 {

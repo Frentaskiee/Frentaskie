@@ -1,9 +1,10 @@
 import type { BulletKind } from "./types.js";
 import { levelColor } from "./draw.js";
+import { fx } from "./fx.js";
 
 type Ctx = CanvasRenderingContext2D;
 
-// Satu tembakan dari pola senjata. dx = jarak dari tengah pesawat.
+// Satu tembakan dari pola senjata. dx = jarak dari tengah kapal.
 export interface Shot {
   dx: number;
   vx: number;
@@ -26,7 +27,7 @@ export interface ShipDef {
   hit: number; // radius hitbox
   rate: number; // pengali jeda tembak (kecil = cepat)
   dmg: number; // pengali damage
-  agility: number; // seberapa cepat pesawat menyusul jari/kursor
+  agility: number; // seberapa cepat kapal menyusul jari/kursor
   power: number; // 1..5, hanya untuk tampilan menu
   agile: number;
   hull: number;
@@ -115,7 +116,7 @@ export function shipIndex(id: string | null): number {
   return i < 0 ? 0 : i;
 }
 
-// ---------- Pola tembakan tiap pesawat ----------
+// ---------- Pola tembakan tiap kapal ----------
 export function pattern(id: string, lv: number): Shot[] {
   const L = Math.min(Math.max(lv, 1), 4);
   switch (id) {
@@ -349,7 +350,7 @@ function drawKolibri(ctx: Ctx, t: number, lv: number): void {
   ctx.stroke();
   const pulse = 2.4 + lv * 0.3 + Math.sin(t * 6) * 0.6;
   ctx.shadowColor = core;
-  ctx.shadowBlur = 10 + lv * 2;
+  ctx.shadowBlur = fx.glow ? (10 + lv * 2) : 0;
   ctx.fillStyle = core;
   ctx.beginPath();
   ctx.arc(0, -4, pulse, 0, Math.PI * 2);
@@ -436,7 +437,7 @@ function drawHiu(ctx: Ctx, t: number, lv: number): void {
   ctx.fill();
   ctx.stroke();
   ctx.shadowColor = acc;
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = fx.glow ? (8) : 0;
   ctx.fillStyle = levelColor(lv);
   ctx.beginPath();
   ctx.arc(0, -20, 1.8 + lv * 0.3, 0, Math.PI * 2);
@@ -515,7 +516,7 @@ function drawPaus(ctx: Ctx, t: number, lv: number): void {
   ctx.fill();
   ctx.stroke();
   ctx.shadowColor = acc;
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = fx.glow ? (10) : 0;
   ctx.fillStyle = "#fed7aa";
   ctx.beginPath();
   ctx.arc(0, -4, 2.6, 0, Math.PI * 2);
@@ -588,7 +589,7 @@ function drawSiluman(ctx: Ctx, t: number, lv: number): void {
   }
 
   ctx.shadowColor = acc;
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = fx.glow ? (10) : 0;
   ctx.fillStyle = levelColor(lv);
   ctx.beginPath();
   ctx.moveTo(0, -20);
@@ -639,7 +640,7 @@ function drawBelut(ctx: Ctx, t: number, lv: number): void {
   if (lv >= 3) {
     ctx.strokeStyle = `rgba(254, 249, 195, ${0.6 + Math.sin(t * 30) * 0.3})`;
     ctx.shadowColor = acc;
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = fx.glow ? (8) : 0;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(-9, -36);
