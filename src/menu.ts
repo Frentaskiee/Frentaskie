@@ -2,6 +2,7 @@
 // Menu dibuat dari daftar MENU_ITEMS, jadi menambah fitur baru (misi, toko,
 // galeri, dll) cukup menambah satu objek di sini.
 
+import { drawShip } from "./ships.js";
 import type { MenuView } from "./types.js";
 
 // ---------- Pixel art dari teks ----------
@@ -56,21 +57,43 @@ export const ICONS = {
   gear: icon(["..#..#..", ".######.", "###..###", "#......#", "#......#", "###..###", ".######.", "..#..#.."]),
   sound: icon(["....#.....", "...##...#.", "..###....#", "####..#..#", "####..#..#", "####..#..#", "..###....#", "...##...#.", "....#....."], 2),
   mute: icon(["....#.....", "...##.....", "..###..#.#", "####...#..", "####..#.#.", "####......", "..###.....", "...##.....", "....#....."], 2),
+  lock: icon(["..####..", ".#....#.", ".#....#.", "########", "########", "###..###", "###..###", "########"]),
   clock: icon([".######.", "#......#", "#..#...#", "#..#...#", "#..###.#", "#......#", ".######.", "........"]),
   back: icon(["...#....", "..##....", ".#######", "########", ".#######", "..##....", "...#....", "........"]),
   heart: bitmap([".##..##.", "########", "########", "########", ".######.", "..####..", "...##..."], (c) => (c === "#" ? "currentColor" : null), 2, "shrink-0"),
   pause: icon([".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", "........"]),
 };
 
-// ---------- Daftar menu beranda ----------
+// ---------- Beranda ----------
 export interface MenuState {
   ship: string;
+  shipId: string;
+  shipRole: string;
   map: string;
+  mapTag: string;
+  mapSea: [string, string, string];
   level: number;
+  levelName: string;
   best: number;
   sound: boolean;
 }
 
+// Kartu pilihan di atas tombol MULAI. Tiap kartu membuka layar pilihannya.
+export function renderPicks(root: HTMLElement, s: MenuState): void {
+  const card = (go: string, tag: string, visual: string, name: string, sub: string): string =>
+    `<button type="button" data-go="${go}" class="pixel-btn flex min-w-0 flex-col items-center gap-1 bg-deep px-1 py-2 text-foam">` +
+    `<span class="font-pixel text-[6px] text-lagoon">${tag}</span>` +
+    `<span class="grid h-9 place-items-center">${visual}</span>` +
+    `<span class="w-full truncate font-pixel text-[7px] leading-tight text-sun">${name}</span>` +
+    `<span class="w-full truncate font-body text-[10px] leading-none text-foam/70">${sub}</span></button>`;
+  const sea = `linear-gradient(${s.mapSea[0]},${s.mapSea[1]},${s.mapSea[2]})`;
+  root.innerHTML =
+    card("maps", "MAP", `<i class="block h-7 w-12 border-2 border-ink" style="background:${sea}"></i>`, s.map, s.mapTag) +
+    card("ships", "KAPAL", `<img src="${shipPortrait(s.shipId)}" alt="" class="h-9 w-9 object-contain">`, s.ship, s.shipRole) +
+    card("levels", "LEVEL", `<b class="font-pixel text-[16px] text-sun">${String(s.level).padStart(2, "0")}</b>`, `LV ${String(s.level).padStart(2, "0")}`, s.levelName);
+}
+
+// Menu kecil di bawah MULAI. Tambah fitur baru = tambah satu objek di sini.
 export interface MenuItem {
   id: string;
   label: string;
@@ -78,19 +101,15 @@ export interface MenuItem {
   go?: MenuView; // buka layar menu lain
   act?: "sound"; // aksi langsung
   soon?: boolean; // belum tersedia (tampil terkunci)
-  sub?: (s: MenuState) => string; // teks kecil di bawah label
   accent: string; // class warna latar tombol
 }
 
 export const MENU_ITEMS: MenuItem[] = [
-  { id: "maps", label: "Map", icon: ICONS.map, go: "maps", sub: (s) => s.map, accent: "bg-lagoon" },
-  { id: "ships", label: "Kapal", icon: ICONS.ship, go: "ships", sub: (s) => s.ship, accent: "bg-sun" },
-  { id: "levels", label: "Level", icon: ICONS.level, go: "levels", sub: (s) => `Level ${s.level}`, accent: "bg-kelp" },
-  { id: "scores", label: "Skor", icon: ICONS.trophy, go: "scores", sub: (s) => `Rekor ${s.best}`, accent: "bg-coral" },
-  { id: "sound", label: "Suara", icon: ICONS.sound, act: "sound", sub: (s) => (s.sound ? "Nyala" : "Mati"), accent: "bg-orchid" },
-  { id: "settings", label: "Setelan", icon: ICONS.gear, go: "settings", sub: () => "Grafis, kontrol", accent: "bg-sand" },
-  { id: "missions", label: "Misi", icon: ICONS.clock, soon: true, sub: () => "Segera", accent: "bg-ocean" },
-  { id: "shop", label: "Toko", icon: ICONS.clock, soon: true, sub: () => "Segera", accent: "bg-ocean" },
+  { id: "scores", label: "SKOR", icon: ICONS.trophy, go: "scores", accent: "bg-coral text-ink" },
+  { id: "sound", label: "SUARA", icon: ICONS.sound, act: "sound", accent: "bg-orchid text-ink" },
+  { id: "settings", label: "SETELAN", icon: ICONS.gear, go: "settings", accent: "bg-sand text-ink" },
+  { id: "missions", label: "MISI", icon: ICONS.lock, soon: true, accent: "bg-deep text-foam" },
+  { id: "shop", label: "TOKO", icon: ICONS.lock, soon: true, accent: "bg-deep text-foam" },
 ];
 
 export function renderMenuGrid(root: HTMLElement, s: MenuState): void {
@@ -99,28 +118,31 @@ export function renderMenuGrid(root: HTMLElement, s: MenuState): void {
     const ic = it.id === "sound" && !s.sound ? ICONS.mute : it.icon;
     const attrs = it.soon ? "disabled" : it.go ? `data-go="${it.go}"` : `data-act="${it.act}"`;
     h +=
-      `<button type="button" ${attrs} class="pixel-btn flex items-center gap-2 px-2 py-2 text-left text-ink ${it.accent}">` +
-      `${ic}<span class="min-w-0 flex-1"><span class="block truncate font-pixel text-[9px] leading-tight">${it.label}</span>` +
-      `<span class="mt-1 block truncate font-body text-[11px] leading-none opacity-70">${it.sub ? it.sub(s) : ""}</span></span></button>`;
+      `<button type="button" ${attrs} aria-label="${it.label}" class="pixel-btn flex min-w-0 flex-col items-center justify-center gap-1.5 px-0.5 py-2 ${it.accent}">` +
+      `${ic}<span class="font-pixel text-[6px] leading-none">${it.label}</span></button>`;
   }
   root.innerHTML = h;
 }
 
-// ---------- Pemandangan beranda ----------
-const SUB = [
-  "..............kkkk.............",
-  ".............kyyyyk............",
-  ".............kyccyk............",
-  "......kkkkkkkkyyyykkkkkkk......",
-  "....kkyyyyyyyyyyyyyyyyyyykk....",
-  "..rkyyyyyyyyyyyyyyyyyyyyyyyk...",
-  ".rrkyycckyyycckyyycckyyyyyyk...",
-  "..rkyyyyyyyyyyyyyyyyyyyyyyyk...",
-  "....kYYYYYYYYYYYYYYYYYYYYYk....",
-  ".....kkYYYYYYYYYYYYYYYYYkk.....",
-  ".......kkkkkkkkkkkkkkkkk.......",
-];
+// Gambar kapal pilihan untuk beranda: dilukis sekali per kapal, lalu dipakai ulang.
+const portraits = new Map<string, string>();
+export function shipPortrait(id: string): string {
+  const hit = portraits.get(id);
+  if (hit) return hit;
+  const size = 120;
+  const scale = 2;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = size * scale;
+  const c = cv.getContext("2d");
+  if (!c) return "";
+  c.scale(scale, scale);
+  drawShip(c, id, size / 2, size / 2 + 4, 0, 1, false);
+  const url = cv.toDataURL();
+  portraits.set(id, url);
+  return url;
+}
 
+// ---------- Pemandangan beranda ----------
 const FISH = ["...ooo....", ".oooooo..o", "ooowkoooooo", ".oooooo..o", "...ooo...."];
 const FISH2 = ["...ppp....", ".pppppp..p", "pppwkppppp", ".pppppp..p", "...ppp...."];
 const CRAB = ["r..........r", "rr..rrrr..rr", ".r.rrrrrr.r.", "..rkrrrrkr..", "..rrrrrrrr..", ".r.r.rr.r.r.", "r..r....r..r"];
@@ -138,8 +160,13 @@ const CORAL = [
 ];
 const KELP = ["g.", ".g", "g.", "Gg", "g.", ".g", "g.", "Gg", "g.", ".g", "g.", "Gg", "g.", ".g"];
 
-const SKY =
-  "linear-gradient(#1a1040 0 12%,#241552 12% 24%,#341a66 24% 36%,#4b2180 36% 48%,#732b8c 48% 60%,#a63d88 60% 72%,#d8576f 72% 84%,#f58a5a 84% 94%,#ffb35a 94%)";
+// Matahari terbenam: ubah angka di sini untuk menggeser atau mengecilkan.
+const SUNSET = {
+  skyH: 30, // % tinggi layar yang jadi langit
+  sky: "linear-gradient(#1a1040 0 35%,#5a2a86 35% 65%,#d8576f 65% 88%,#ffb35a 88%)",
+  sun: 90, // diameter matahari (px)
+  sink: 0.4, // bagian matahari yang tenggelam di bawah garis laut (0..1)
+};
 const WATER =
   "linear-gradient(#1b86ab 0 6%,#146f96 6% 16%,#0f5a80 16% 30%,#0b4568 30% 48%,#08324f 48% 68%,#06233b 68% 100%)";
 
@@ -154,27 +181,24 @@ export function buildScene(root: HTMLElement): void {
 
   const stars = [
     [10, 4],
-    [24, 11],
-    [47, 3],
-    [66, 9],
-    [82, 5],
-    [91, 13],
-    [35, 17],
+    [28, 12],
+    [70, 6],
+    [88, 14],
   ]
     .map(([l, t], i) => `<i class="absolute block size-1 animate-blink bg-foam" style="left:${l}%;top:${t}%;animation-delay:${-i * 0.37}s"></i>`)
     .join("");
 
   root.innerHTML = `
-    <div class="absolute inset-x-0 top-0 h-[36%]" style="background:${SKY}"></div>
-    ${stars}
-    <div class="absolute left-1/2 top-[15%] size-[150px] -translate-x-1/2 sun-disc"></div>
-    <div class="absolute inset-x-0 top-[36%] bottom-0" style="background:${WATER}"></div>
-    <div class="absolute inset-x-0 top-[calc(36%-6px)] overflow-hidden"><div class="wave-strip w-[calc(100%+40px)] animate-wave"></div></div>
+    <div class="absolute inset-x-0 top-0 overflow-hidden" style="height:${SUNSET.skyH}%;background:${SUNSET.sky}">
+      ${stars}
+      <div class="absolute left-1/2 -translate-x-1/2 sun-disc" style="width:${SUNSET.sun}px;height:${SUNSET.sun}px;bottom:-${Math.round(SUNSET.sun * SUNSET.sink)}px"></div>
+    </div>
+    <div class="absolute inset-x-0 bottom-0" style="top:${SUNSET.skyH}%;background:${WATER}"></div>
+    <div class="absolute inset-x-0 overflow-hidden" style="top:calc(${SUNSET.skyH}% - 6px)"><div class="wave-strip w-[calc(100%+40px)] animate-wave"></div></div>
 
-    <div class="absolute inset-x-0 top-[36%] h-[60%] opacity-[0.07]" style="background:repeating-linear-gradient(100deg,#e9fff6 0 24px,transparent 24px 90px)"></div>
+    <div class="absolute inset-x-0 h-[60%] opacity-[0.07]" style="top:${SUNSET.skyH}%;background:repeating-linear-gradient(100deg,#e9fff6 0 24px,transparent 24px 90px)"></div> style="background:repeating-linear-gradient(100deg,#e9fff6 0 24px,transparent 24px 90px)"></div>
 
-    <div class="absolute left-0 top-[44%] animate-cruise-slow"><div class="animate-bob">${sprite(FISH2, 3)}</div></div>
-    <div class="absolute left-0 top-[38%] animate-cruise" style="animation-delay:-14s"><div class="animate-bob">${sprite(SUB, 3)}</div></div>
+    <div class="absolute left-0 top-[40%] animate-cruise-slow"><div class="animate-bob">${sprite(FISH2, 3)}</div></div>
     <div class="absolute left-0 top-[68%] animate-cruise" style="animation-delay:-30s;animation-duration:30s"><div class="animate-bob">${sprite(FISH, 3)}</div></div>
 
     ${bubbles}

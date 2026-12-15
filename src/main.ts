@@ -31,7 +31,7 @@ import {
   pickKind,
 } from "./levels.js";
 import { MAPS, drawBackground, mapIndex, paintThumb } from "./maps.js";
-import { ICONS, buildScene, renderMenuGrid } from "./menu.js";
+import { ICONS, buildScene, renderMenuGrid, renderPicks, shipPortrait } from "./menu.js";
 import type { MenuState } from "./menu.js";
 import { SHIPS, drawShip, pattern, shipIndex } from "./ships.js";
 import type { ShipDef } from "./ships.js";
@@ -211,9 +211,9 @@ async function main(): Promise<void> {
   const $play = el<HTMLButtonElement>("btn-play");
   const $playLabel = el("play-label");
   const $bootMsg = el("boot-msg");
-  const $curShip = el("cur-ship");
-  const $curMap = el("cur-map");
-  const $curLevel = el("cur-level");
+  const $homeShip = el<HTMLImageElement>("home-ship");
+  const $homeBest = el("home-best");
+  const $menuPicks = el("menu-picks");
   const $menuGrid = el("menu-grid");
   const $pauseSound = el<HTMLButtonElement>("btn-pause-sound");
   const $hudPause = el<HTMLButtonElement>("btn-hud-pause");
@@ -405,16 +405,31 @@ async function main(): Promise<void> {
   }
 
   function menuState(): MenuState {
-    return { ship: ship().name, map: curMap().name, level: selLevel, best, sound: !sfx.muted };
+    const s = ship();
+    const m = curMap();
+    return {
+      ship: s.name,
+      shipId: s.id,
+      shipRole: s.role,
+      map: m.name,
+      mapTag: m.tag,
+      mapSea: m.sea,
+      level: selLevel,
+      levelName: levelCfg(selLevel).name,
+      best,
+      sound: !sfx.muted,
+    };
   }
 
   function renderHome(): void {
-    $curShip.textContent = ship().name;
-    $curMap.textContent = curMap().name;
-    $curLevel.textContent = String(selLevel);
-    const top = $menuGrid.scrollTop;
-    renderMenuGrid($menuGrid, menuState());
-    $menuGrid.scrollTop = top;
+    const st = menuState();
+    $homeBest.textContent = String(best).padStart(6, "0");
+    if ($homeShip.dataset.ship !== st.shipId) {
+      $homeShip.dataset.ship = st.shipId;
+      $homeShip.src = shipPortrait(st.shipId);
+    }
+    renderPicks($menuPicks, st);
+    renderMenuGrid($menuGrid, st);
   }
 
   // Tombol pilihan (segmented) di Setelan
@@ -1773,7 +1788,7 @@ async function main(): Promise<void> {
   $play.disabled = false;
   $levelPlay.disabled = false;
   $mapPlay.disabled = false;
-  $playLabel.textContent = "MAIN";
+  $playLabel.textContent = "MULAI";
   void refreshBoard();
   last = performance.now();
   requestAnimationFrame(frame);

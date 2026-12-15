@@ -140,25 +140,19 @@
     0 3px 0 var(--color-ink),
     0 -3px 0 var(--color-ink),
     3px 3px 0 var(--color-ink),
-    6px 6px 0 var(--color-coral);
+    5px 5px 0 var(--color-ink);
 }
 
 @utility text-outline {
   text-shadow: 2px 2px 0 var(--color-ink);
 }
 
-/* Matahari retro dengan celah horizontal */
+/* Matahari retro dengan satu celah horizontal */
 @utility sun-disc {
-  background: linear-gradient(var(--color-sun) 0 40%, #ff9a3c 40% 70%, var(--color-coral) 70%);
+  background: linear-gradient(var(--color-sun) 0 45%, #ff9a3c 45% 75%, var(--color-coral) 75%);
   border-radius: 9999px;
-  -webkit-mask-image: linear-gradient(
-    #000 0 56%, transparent 56% 61%, #000 61% 70%, transparent 70% 76%,
-    #000 76% 84%, transparent 84% 90%, #000 90%
-  );
-  mask-image: linear-gradient(
-    #000 0 56%, transparent 56% 61%, #000 61% 70%, transparent 70% 76%,
-    #000 76% 84%, transparent 84% 90%, #000 90%
-  );
+  -webkit-mask-image: linear-gradient(#000 0 56%, transparent 56% 64%, #000 64%);
+  mask-image: linear-gradient(#000 0 56%, transparent 56% 64%, #000 64%);
 }
 
 /* Garis ombak pixel yang diulang */
