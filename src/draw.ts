@@ -12,6 +12,7 @@ import type {
 import { BOSSES } from "./levels.js";
 import { blit, fx, sprite } from "./fx.js";
 import type { Sprite } from "./fx.js";
+import { drawEnemyPixel } from "./pixels.js";
 import { bossSprite, drawPixelSprite, miniBossSprite } from "./sprites.js";
 export { drawBossPixel, drawMiniBossPixel } from "./sprites.js";
 
@@ -93,6 +94,12 @@ export function drawLevelUp(
 
 // ---------- Musuh ----------
 export function drawEnemy(ctx: Ctx, e: Enemy, t: number): void {
+  drawEnemyPixel(ctx, e, t);
+  drawHpBar(ctx, e);
+}
+
+// Gambar vektor asli. Tidak dipakai di game; jadi bahan alat pembuat sprite (tools/bake-pixels.cjs).
+export function drawEnemyVector(ctx: Ctx, e: Enemy, t: number): void {
   ctx.save();
   ctx.translate(e.x, e.y);
   const hit = e.flash > 0;
@@ -104,7 +111,6 @@ export function drawEnemy(ctx: Ctx, e: Enemy, t: number): void {
   else if (e.kind === 1) drawUbur(ctx, e, t, hit);
   else drawSerpihan(ctx, e, t, hit);
   ctx.restore();
-  drawHpBar(ctx, e);
 }
 
 // Bar HP: muncul kalau musuh sudah kena tembak (musuh tank selalu tampil).
@@ -499,12 +505,15 @@ function bulletSprite(b: Bullet): Sprite {
   const pierce = b.pierce > 0 ? 1 : 0;
   const key = `b|${b.kind}|${b.level}|${b.accent}|${b.r}|${pierce}`;
   const r = b.r;
-  const half = b.kind === "bubble" ? r * 1.5 + 30 : b.kind === "needle" ? 38 : b.kind === "plasma" ? r * 1.75 + 10 : b.kind === "missile" ? r * 2 + 30 : r * 3.4 + 10;
+  const half = b.kind === "trident" ? 30 : b.kind === "laser" ? 40 : b.kind === "pearl" ? r * 2 + 20 : b.kind === "bubble" ? r * 1.5 + 30 : b.kind === "needle" ? 38 : b.kind === "plasma" ? r * 1.75 + 10 : b.kind === "missile" ? r * 2 + 30 : r * 3.4 + 10;
   return sprite(key, half * 2, half * 2, (c) => {
     if (b.kind === "needle") paintNeedle(c, b);
     else if (b.kind === "plasma") paintPlasma(c, b);
     else if (b.kind === "missile") paintMissile(c, b);
     else if (b.kind === "bolt") paintBolt(c, b);
+    else if (b.kind === "trident") paintTrident(c, b);
+    else if (b.kind === "laser") paintLaser(c, b);
+    else if (b.kind === "pearl") paintPearl(c, b);
     else paintBubble(c, b);
   });
 }
@@ -649,6 +658,83 @@ function paintMissile(c: Ctx, b: Bullet): void {
 }
 
 // Sengatan listrik (Belut): garis zigzag bercahaya.
+// Trisula: tiga mata tombak, ujung ke atas.
+function paintTrident(c: Ctx, b: Bullet): void {
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.shadowColor = b.accent;
+  c.shadowBlur = 10;
+  c.strokeStyle = b.accent;
+  c.lineWidth = 2.6;
+  c.beginPath();
+  c.moveTo(0, 9);
+  c.lineTo(0, -11);
+  c.moveTo(-5.5, -8);
+  c.lineTo(-5.5, 0);
+  c.quadraticCurveTo(-5.5, 4, 0, 4);
+  c.quadraticCurveTo(5.5, 4, 5.5, 0);
+  c.lineTo(5.5, -8);
+  c.stroke();
+  c.shadowBlur = 0;
+  c.fillStyle = "#f8fafc";
+  for (const x of [-5.5, 0, 5.5]) {
+    const top = x === 0 ? -14 : -11;
+    c.beginPath();
+    c.moveTo(x - 2.2, top + 4);
+    c.lineTo(x, top);
+    c.lineTo(x + 2.2, top + 4);
+    c.closePath();
+    c.fill();
+  }
+}
+
+// Sinar naga: garis panjang meruncing, inti putih.
+function paintLaser(c: Ctx, b: Bullet): void {
+  const g = c.createLinearGradient(0, 24, 0, -14);
+  g.addColorStop(0, "rgba(45, 212, 191, 0)");
+  g.addColorStop(0.7, b.accent);
+  g.addColorStop(1, "#ffffff");
+  c.shadowColor = b.accent;
+  c.shadowBlur = 10;
+  c.fillStyle = g;
+  c.beginPath();
+  c.moveTo(0, -14);
+  c.lineTo(b.r * 1.1, 4);
+  c.lineTo(b.r * 0.5, 24);
+  c.lineTo(-b.r * 0.5, 24);
+  c.lineTo(-b.r * 1.1, 4);
+  c.closePath();
+  c.fill();
+  c.shadowBlur = 0;
+  c.fillStyle = "#f0fdfa";
+  c.fillRect(-0.7, -10, 1.4, 20);
+}
+
+// Mutiara: bola mengilap bercahaya, cincin tanda ledakan area.
+function paintPearl(c: Ctx, b: Bullet): void {
+  const r = b.r;
+  const halo = c.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.2);
+  halo.addColorStop(0, "rgba(240, 171, 252, 0.55)");
+  halo.addColorStop(1, "rgba(240, 171, 252, 0)");
+  c.fillStyle = halo;
+  c.beginPath();
+  c.arc(0, 0, r * 2.2, 0, Math.PI * 2);
+  c.fill();
+  const g = c.createRadialGradient(-r * 0.35, -r * 0.35, 0.5, 0, 0, r);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.6, b.accent);
+  g.addColorStop(1, "#a21caf");
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(0, 0, r, 0, Math.PI * 2);
+  c.fill();
+  c.strokeStyle = "rgba(255,255,255,0.5)";
+  c.lineWidth = 1;
+  c.beginPath();
+  c.arc(0, 0, r + 2.5, 0, Math.PI * 2);
+  c.stroke();
+}
+
 function paintBolt(c: Ctx, b: Bullet): void {
   const r = b.r;
   const pts: [number, number][] = [
@@ -806,8 +892,8 @@ function drawBossArt(ctx: Ctx, b: Boss, t: number): void {
   const col = b.phase === 1 ? "#67e8f9" : b.phase === 2 ? "#fb923c" : "#f43f5e";
   const main = bossSpr(b, null);
   const bob = b.mode === 0 ? Math.sin(t * 2.4) * 2 : 0;
-  const x = b.x - main.w / 2;
-  const y = b.y + bob - main.h / 2;
+  const x = Math.round(b.x - main.w / 2);
+  const y = Math.round(b.y + bob - main.h / 2);
 
   // jalur bahaya: bos membidik, lalu menyambar lurus ke bawah
   if (b.mode === 1 && Math.sin(t * 36) > 0) {

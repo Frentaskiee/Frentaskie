@@ -195,6 +195,7 @@ function buildShots(ship: ShipDef, weapon: number, x: number, y: number, baseDmg
     kind: s.kind,
     accent: ship.accent,
     pierce: s.pierce ?? 0,
+    splash: s.splash ?? 0,
     homing: s.homing ?? false,
     wave: s.wave ?? 0,
     phase: s.phase ?? 0,
@@ -339,6 +340,7 @@ async function main(): Promise<void> {
     cv.width = Math.round(w * fx.dpr);
     cv.height = Math.round(h * fx.dpr);
     c.setTransform(fx.dpr, 0, 0, fx.dpr, 0, 0);
+    c.imageSmoothingEnabled = false; // sprite pixel harus tajam
   }
 
   function applyTier(): void {
@@ -365,6 +367,7 @@ async function main(): Promise<void> {
   $name.value = store.get(NAME_KEY) ?? "";
 
   let selShip = shipIndex(store.get(SHIP_KEY));
+  if (!shipOpen(selShip)) selShip = 0; // kapal terkunci (mis. progres di-reset)
   let selMap = mapIndex(store.get(MAP_KEY));
   const prog = loadProgress(selMap);
   const progOf = (i: number): MapProgress => prog[MAPS[i].id] ?? { u: 1, c: false };
@@ -564,17 +567,31 @@ async function main(): Promise<void> {
     target.innerHTML = h;
   }
 
+  // Kapal mitos terbuka setelah bos akhir map tertentu kalah (lihat unlock di ships.ts).
+  function shipOpen(i: number): boolean {
+    const u = SHIPS[i].unlock;
+    return !u || prog[u]?.c === true;
+  }
+
+  function shipLockText(i: number): string {
+    const m = MAPS.find((x) => x.id === SHIPS[i].unlock);
+    return m ? `Kalahkan ${m.bossName} di ${m.name} untuk membuka.` : "";
+  }
+
   function renderShip(): void {
     const s = SHIPS[shipView];
     $shipName.textContent = s.name;
-    $shipRole.textContent = s.role;
+    $shipRole.textContent = shipOpen(shipView)
+      ? s.role + (s.perkText ? `. ${s.perkText}` : "")
+      : shipLockText(shipView);
     bars($stPower, s.power);
     bars($stAgile, s.agile);
     bars($stHull, s.hull);
     $stBullet.textContent = s.bullet;
     $stats.style.setProperty("--accent", s.accent);
-    $pick.textContent = shipView === selShip ? "DIPAKAI" : "PILIH";
-    $pick.disabled = shipView === selShip;
+    const open = shipOpen(shipView);
+    $pick.textContent = !open ? "TERKUNCI" : shipView === selShip ? "DIPAKAI" : "PILIH";
+    $pick.disabled = !open || shipView === selShip;
     pv.t = 0;
     pv.fireT = 0;
     pv.bullets = [];
@@ -587,6 +604,7 @@ async function main(): Promise<void> {
   }
 
   function pickShip(): void {
+    if (!shipOpen(shipView)) return;
     selShip = shipView;
     store.set(SHIP_KEY, SHIPS[selShip].id);
     reset();
@@ -598,12 +616,12 @@ async function main(): Promise<void> {
     const s = SHIPS[shipView];
     pv.t += dt;
     const lv = (Math.floor(pv.t / 2.2) % MAX_WEAPON) + 1;
-    const py = PH - 30;
+    const py = PH - 76; // pusat kapal pratinjau (digambar 2x lebih besar)
 
     pctx.clearRect(0, 0, PW, PH);
     pv.fireT -= dt;
     if (pv.fireT <= 0) {
-      pv.bullets.push(...buildShots(s, lv, PW / 2, py, wasm.bullet_damage(lv)));
+      pv.bullets.push(...buildShots(s, lv, PW / 2, py - 36, wasm.bullet_damage(lv)));
       pv.fireT = wasm.fire_interval(lv) * s.rate;
     }
     for (let i = pv.bullets.length - 1; i >= 0; i--) {
@@ -612,7 +630,7 @@ async function main(): Promise<void> {
       if (b.y < -20 || b.x < -20 || b.x > PW + 20 || b.age > 4) pv.bullets.splice(i, 1);
       else drawBullet(pctx, b);
     }
-    drawShip(pctx, s.id, PW / 2, py + Math.sin(pv.t * 2) * 3, pv.t, lv, false);
+    drawShip(pctx, s.id, PW / 2, py + Math.sin(pv.t * 2) * 3, pv.t, lv, false, 2);
 
     pctx.fillStyle = "rgba(233, 255, 246, 0.9)";
     pctx.font = "8px 'Press Start 2P', ui-monospace, monospace";
@@ -1083,6 +1101,26 @@ async function main(): Promise<void> {
     }
   }
 
+  // Mutiara meledak: musuh lain (dan bos) di sekitar titik kena ikut terluka.
+  function splashHit(b: Bullet, skip: Enemy): void {
+    const dmg = Math.max(1, Math.round(b.dmg * 0.6));
+    burst(b.x, b.y, "#f0abfc", 14);
+    for (let k = enemies.length - 1; k >= 0; k--) {
+      const en = enemies[k];
+      if (en === skip) continue;
+      if (Math.hypot(en.x - b.x, en.y - b.y) > b.splash + en.r) continue;
+      en.hp -= dmg;
+      en.flash = 0.08;
+      if (en.hp <= 0) killEnemy(en, k);
+    }
+    const bs = boss;
+    if (bs && !bs.entering && Math.hypot(bs.x - b.x, bs.y - b.y) <= b.splash + bs.r) {
+      bs.hp -= dmg;
+      bs.flash = 0.06;
+      if (bs.hp <= 0) killBoss(bs);
+    }
+  }
+
   function killEnemy(e: Enemy, idx: number): void {
     const def = ENEMIES[e.kind];
     award(def.points, e.x, e.y, def.color);
@@ -1115,6 +1153,7 @@ async function main(): Promise<void> {
     const bonus = 50 * level;
     score += bonus;
     const mp = progOf(selMap);
+    const firstClear = level >= LEVEL_COUNT && !mp.c;
     if (level + 1 > mp.u && level < LEVEL_COUNT) mp.u = level + 1;
     if (level >= LEVEL_COUNT) mp.c = true; // bos akhir map tumbang, map berikutnya terbuka
     prog[curMap().id] = mp;
@@ -1122,10 +1161,11 @@ async function main(): Promise<void> {
     saveProgress(prog);
     for (const eb of eBullets) burst(eb.x, eb.y, "#fda4af", 2);
     eBullets = [];
+    const gift = firstClear ? SHIPS.find((sh) => sh.unlock === curMap().id) : undefined;
     invuln = Math.max(invuln, 2);
     showBanner(
       `LEVEL ${level} SELESAI`,
-      bossName ? `${bossName} tumbang. Bonus +${bonus}` : `Bonus +${bonus}`,
+      (bossName ? `${bossName} tumbang. Bonus +${bonus}` : `Bonus +${bonus}`) + (gift ? ` · Kapal baru: ${gift.name}` : ""),
       "#4ade80",
       3,
     );
@@ -1638,6 +1678,7 @@ async function main(): Promise<void> {
           bullets.splice(i, 1);
         }
         if (e.hp <= 0) killEnemy(e, j);
+        if (b.splash > 0) splashHit(b, e);
         if (!pierced) break;
       }
     }
@@ -1659,6 +1700,7 @@ async function main(): Promise<void> {
       for (let i = hazards.length - 1; i >= 0; i--) {
         const hz = hazards[i];
         if (!hazardActive(hz) || !hitsCircle(hz, player.x, player.y, player.r * 0.8)) continue;
+        if (hz.kind === "lava" && ship().perk === "lava") continue; // Naga Laut kebal lava
         burst(player.x, player.y, hz.kind === "lava" ? "#ff6b5b" : "#ffd2a1", 12);
         if (hz.kind === "debris") hazards.splice(i, 1);
         hurtPlayer();
@@ -1750,7 +1792,7 @@ async function main(): Promise<void> {
     // Palung Gelap: hanya sekitar kapal yang terlihat (peluru musuh tetap kelihatan)
     // (dan fase 2 Pemakan Cahaya: layar ikut gelap)
     if ((m.trait === "dark" && phase === "play") || (boss?.art === "pemakan_cahaya" && boss.phase === 2)) {
-      drawDarkness(ctx, W, H, player.x, player.y, 150);
+      drawDarkness(ctx, W, H, player.x, player.y, ship().perk === "light" ? 270 : 150);
     }
     // serangan bertanda peringatan harus tetap terlihat di tengah gelap
     if (boss && boss.strikes.length) drawStrikes(ctx, boss.strikes, elapsed, W);

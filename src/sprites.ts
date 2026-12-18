@@ -105,7 +105,8 @@ export function drawPixelSprite(
 }
 
 // ---------- 5 Kapal Selam di Permukaan Beranda ----------
-// ID mengikuti SHIPS di src/ships.ts: kolibri, elang (Hiu), badai (Paus), siluman, petir (Belut).
+// ID mengikuti SHIPS di src/ships.ts: kolibri, elang (Hiu), badai (Paus), siluman, petir (Belut),
+// trisula, naga (Naga Laut), duyung (Putri Duyung).
 export const SURFACE_SUBS: Record<string, PixelArt> = {
   kolibri: {
     pal: {},
@@ -151,6 +152,43 @@ export const SURFACE_SUBS: Record<string, PixelArt> = {
       ".kkkUUUUvUllUvUUUUkkk.",
       "kUUUUUUUvUUUUvUUUUUUUk",
       ".knnnnnnnnnnnnnnnnnnk.",
+    ],
+  },
+  trisula: {
+    pal: {},
+    rows: [
+      ".......y..yy..y.......",
+      ".......y..yy..y.......",
+      ".......yy.yy.yy.......",
+      "........yyyyyy........",
+      ".........yyyy.........",
+      "....kkkkkkyykkkkkk....",
+      "..kkbbbbbbyybbbbbbkk..",
+      ".kddddddddddddddddddk.",
+    ],
+  },
+  naga: {
+    pal: {},
+    rows: [
+      "....y..........y......",
+      "....ky.kkkkkk.yk......",
+      ".....kkttttttkkk......",
+      "..kk.ktwktkwtktkk.kk..",
+      ".kccCkttttttttkkCcck..",
+      "kCcCcCcCcCcCcCcCcCcCck",
+      ".kCCCCCCCCCCCCCCCCCCk.",
+    ],
+  },
+  duyung: {
+    pal: {},
+    rows: [
+      "..........kk..........",
+      ".........kwwk.........",
+      "........kmmwmk........",
+      "....kkkkPPPPPPkkkk....",
+      "..kkPPlPPlPPlPPlPPkk..",
+      ".kPlPPlPPlPPlPPlPPlPk.",
+      "kvvvvvvvvvvvvvvvvvvvvk",
     ],
   },
   petir: {

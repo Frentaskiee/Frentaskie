@@ -88,7 +88,7 @@ export interface FloatText {
   color: string;
 }
 
-export type BulletKind = "bubble" | "needle" | "plasma" | "missile" | "bolt";
+export type BulletKind = "bubble" | "needle" | "plasma" | "missile" | "bolt" | "trident" | "laser" | "pearl";
 
 export interface Bullet {
   x: number;
@@ -102,6 +102,7 @@ export interface Bullet {
   accent: string; // warna utama peluru (ikut kapal)
   pierce: number; // sisa musuh yang bisa ditembus
   homing: boolean;
+  splash: number; // radius ledakan area saat kena (mutiara), 0 = tidak ada
   wave: number; // lebar gelombang (peluru petir), 0 = lurus
   phase: number;
   age: number;

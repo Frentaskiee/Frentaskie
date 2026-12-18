@@ -140,6 +140,9 @@ export class Sfx {
     else if (kind === "plasma") this.tone(200, 0.14, "sawtooth", 0.025, 90);
     else if (kind === "missile") this.tone(420, 0.12, "triangle", 0.03, 760);
     else if (kind === "bolt") this.tone(1100, 0.06, "sawtooth", 0.014, 300);
+    else if (kind === "trident") this.tone(780, 0.07, "triangle", 0.022, 420);
+    else if (kind === "laser") this.tone(1900, 0.05, "sawtooth", 0.011, 700);
+    else if (kind === "pearl") this.tone(300, 0.12, "sine", 0.04, 560);
     else this.tone(900 - level * 50, 0.07, "square", 0.016, 320);
   }
 

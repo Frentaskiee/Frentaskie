@@ -77,7 +77,7 @@ export function renderPicks(root: HTMLElement, s: MenuState): void {
 
   root.innerHTML =
     card("maps", "MAP", `<canvas data-home-map width="96" height="56" class="h-10 w-16 border-2 border-ink"></canvas>`, s.map.toUpperCase()) +
-    card("ships", "KAPAL", `<img src="${shipPortrait(s.shipId)}" alt="" class="h-10 w-10 object-contain">`, s.ship.toUpperCase()) +
+    card("ships", "KAPAL", `<img src="${shipPortrait(s.shipId)}" alt="" class="h-10 w-10 object-contain [image-rendering:pixelated]">`, s.ship.toUpperCase()) +
     card("levels", "LEVEL", `<b class="font-pixel text-[18px] leading-none text-lagoon">${String(s.level).padStart(2, "0")}</b>`, `DARI ${s.levelCount}`);
 
   const mapCv = root.querySelector<HTMLCanvasElement>("canvas[data-home-map]");
@@ -120,14 +120,15 @@ const portraits = new Map<string, string>();
 export function shipPortrait(id: string): string {
   const hit = portraits.get(id);
   if (hit) return hit;
-  const size = 120;
+  const size = 80;
   const scale = 2;
   const cv = document.createElement("canvas");
   cv.width = cv.height = size * scale;
   const c = cv.getContext("2d");
   if (!c) return "";
   c.scale(scale, scale);
-  drawShip(c, id, size / 2, size / 2 + 4, 0, 1, false);
+  c.imageSmoothingEnabled = false;
+  drawShip(c, id, size / 2, size / 2 + 2, 0.1, 1, false);
   const url = cv.toDataURL();
   portraits.set(id, url);
   return url;

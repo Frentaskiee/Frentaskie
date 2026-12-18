@@ -1,6 +1,7 @@
 import type { BulletKind } from "./types.js";
 import { levelColor } from "./draw.js";
 import { fx } from "./fx.js";
+import { drawShipPixel } from "./pixels.js";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -15,6 +16,7 @@ export interface Shot {
   homing?: boolean;
   wave?: number;
   phase?: number;
+  splash?: number;
 }
 
 export interface ShipDef {
@@ -31,6 +33,9 @@ export interface ShipDef {
   power: number; // 1..5, hanya untuk tampilan menu
   agile: number;
   hull: number;
+  unlock?: string; // id map yang bos akhirnya harus dikalahkan dulu
+  perk?: "lava" | "light"; // kemampuan pasif (melawan map tertentu)
+  perkText?: string;
 }
 
 export const SHIPS: ShipDef[] = [
@@ -109,6 +114,57 @@ export const SHIPS: ShipDef[] = [
     agile: 4,
     hull: 3,
   },
+  {
+    id: "trisula",
+    name: "Trisula",
+    role: "Trisula Poseidon, tembus musuh",
+    bullet: "Trisula tembus",
+    accent: "#60a5fa",
+    lives: 3,
+    hit: 10,
+    rate: 1,
+    dmg: 1,
+    agility: 24,
+    power: 4,
+    agile: 3,
+    hull: 3,
+  },
+  {
+    id: "naga",
+    name: "Naga Laut",
+    role: "Naga air, sinar menembus",
+    bullet: "Sinar naga",
+    accent: "#2dd4bf",
+    lives: 3,
+    hit: 9,
+    rate: 0.8,
+    dmg: 0.8,
+    agility: 26,
+    power: 4,
+    agile: 4,
+    hull: 3,
+    unlock: "bangkai",
+    perk: "lava",
+    perkText: "Sisik Air: kebal semburan lava dari dasar.",
+  },
+  {
+    id: "duyung",
+    name: "Putri Duyung",
+    role: "Mutiara meledak di area",
+    bullet: "Mutiara ledak",
+    accent: "#f0abfc",
+    lives: 3,
+    hit: 10,
+    rate: 1.3,
+    dmg: 1.2,
+    agility: 20,
+    power: 4,
+    agile: 2,
+    hull: 3,
+    unlock: "magma",
+    perk: "light",
+    perkText: "Mutiara Cahaya: pandangan di tempat gelap jauh lebih luas.",
+  },
 ];
 
 export function shipIndex(id: string | null): number {
@@ -149,6 +205,28 @@ export function pattern(id: string, lv: number): Shot[] {
       if (L === 3) return [mk(0, 0), mk(-10, -110), mk(10, 110)];
       return [mk(-6, -50), mk(6, 50), mk(-14, -150), mk(14, 150)];
     }
+    case "trisula": {
+      const pierce = L >= 3 ? 2 : 1;
+      const mk = (dx: number, vx = 0): Shot => ({ dx, vx, vy: -470, r: 4, kind: "trident", pierce });
+      if (L === 1) return [mk(0)];
+      if (L === 2) return [mk(-7), mk(7)];
+      if (L === 3) return [mk(0), mk(-9, -60), mk(9, 60)];
+      return [mk(-5), mk(5), mk(-12, -90), mk(12, 90)];
+    }
+    case "naga": {
+      const mk = (dx: number, vx = 0): Shot => ({ dx, vx, vy: -780, r: 2.8, kind: "laser", pierce: 2 });
+      if (L === 1) return [mk(0)];
+      if (L === 2) return [mk(-5), mk(5)];
+      if (L === 3) return [mk(0), mk(-8, -30), mk(8, 30)];
+      return [mk(-4), mk(4), mk(-10, -50), mk(10, 50)];
+    }
+    case "duyung": {
+      const mk = (dx: number, vx = 0): Shot => ({ dx, vx, vy: -360, r: 6, kind: "pearl", splash: L >= 4 ? 42 : 34 });
+      if (L === 1) return [mk(0)];
+      if (L === 2) return [mk(-9), mk(9)];
+      if (L === 3) return [mk(0), mk(-12, -40), mk(12, 40)];
+      return [mk(-8), mk(8), mk(-16, -70), mk(16, 70)];
+    }
     case "petir": {
       const wave = (amp: number, phase: number): Shot => ({
         dx: 0,
@@ -176,7 +254,15 @@ export function pattern(id: string, lv: number): Shot[] {
 }
 
 // ---------- Gambar kapal selam (tampak atas) ----------
-export function drawShip(
+export function drawShip(ctx: Ctx, id: string, x: number, y: number, t: number, level: number, ghost: boolean, scale = 1): void {
+  const accent = SHIPS.find((s) => s.id === id)?.accent ?? "#22d3ee";
+  if (ghost) ctx.globalAlpha = 0.4;
+  drawShipPixel(ctx, id, x, y, t, level, accent, scale);
+  if (ghost) ctx.globalAlpha = 1;
+}
+
+// Gambar vektor asli. Tidak dipakai di game; jadi bahan alat pembuat sprite (tools/bake-pixels.cjs).
+export function drawShipVector(
   ctx: Ctx,
   id: string,
   x: number,
@@ -202,13 +288,26 @@ export function drawShip(
     case "petir":
       drawBelut(ctx, t, lv);
       break;
+    case "trisula":
+      drawTrisula(ctx, t, lv);
+      break;
+    case "naga":
+      drawNaga(ctx, t, lv);
+      break;
+    case "duyung":
+      drawDuyung(ctx, t, lv);
+      break;
     default:
       drawKolibri(ctx, t, lv);
   }
   ctx.restore();
 }
 
+// Dipakai alat pembuat sprite pixel (tools/bake-pixels.cjs): matikan efek yang bukan bagian badan kapal.
+export const bake = { effects: true };
+
 function aura(ctx: Ctx, color: string, r: number): void {
+  if (!bake.effects) return;
   const g = ctx.createRadialGradient(0, -2, 6, 0, -2, r);
   g.addColorStop(0, color);
   g.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -220,6 +319,7 @@ function aura(ctx: Ctx, color: string, r: number): void {
 
 // Jejak gelembung di belakang kapal (pengganti api mesin).
 function wake(ctx: Ctx, t: number, x: number, y: number, n: number, spread = 3): void {
+  if (!bake.effects) return;
   ctx.fillStyle = "rgba(207, 250, 254, 0.55)";
   for (let i = 0; i < n; i++) {
     const k = (t * 2.2 + i / n) % 1;
@@ -687,4 +787,261 @@ function drawBelut(ctx: Ctx, t: number, lv: number): void {
 
   propeller(ctx, t, 0, 28, 4.5, "#fef9c3");
   levelDots(ctx, lv, 17, "#fef9c3");
+}
+
+// Trisula: lambung biru dengan tiga mata tombak emas di hidung.
+// Lv2 + bilah samping, Lv3 + mata tombak menyala, Lv4 + aura.
+function drawTrisula(ctx: Ctx, t: number, lv: number): void {
+  const acc = "#60a5fa";
+  if (lv >= 4) aura(ctx, "rgba(96, 165, 250, 0.32)", 40 + Math.sin(t * 5) * 3);
+  wake(ctx, t, 0, 22, 5 + lv);
+
+  // sirip samping
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.fillStyle = "#1e3a8a";
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(5, -2);
+    ctx.lineTo(20 + lv * 2, 12);
+    ctx.lineTo(14 + lv * 2, 18);
+    ctx.lineTo(5, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (lv >= 2) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.beginPath();
+      ctx.moveTo(9, -8);
+      ctx.lineTo(16, -20);
+      ctx.lineTo(13, -6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  const bg = ctx.createLinearGradient(-9, 0, 9, 0);
+  bg.addColorStop(0, "#1e3a8a");
+  bg.addColorStop(0.5, "#3b82f6");
+  bg.addColorStop(1, "#1e3a8a");
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = acc;
+  ctx.lineWidth = 2;
+  hullPath(ctx, 8.5, 22, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  // mata tombak emas
+  const glow = lv >= 3 ? (fx.glow ? 10 : 0) : 0;
+  ctx.shadowColor = "#fde047";
+  ctx.shadowBlur = glow;
+  ctx.strokeStyle = "#fbbf24";
+  ctx.fillStyle = "#fbbf24";
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, -20);
+  ctx.lineTo(0, -34);
+  ctx.moveTo(-7, -18);
+  ctx.lineTo(-7, -30);
+  ctx.moveTo(7, -18);
+  ctx.lineTo(7, -30);
+  ctx.moveTo(-7, -18);
+  ctx.quadraticCurveTo(0, -12, 7, -18);
+  ctx.stroke();
+  for (const x of [-7, 0, 7]) {
+    const top = x === 0 ? -37 : -33;
+    ctx.beginPath();
+    ctx.moveTo(x - 2.4, top + 4);
+    ctx.lineTo(x, top);
+    ctx.lineTo(x + 2.4, top + 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // menara
+  ctx.fillStyle = "#172554";
+  ctx.strokeStyle = "#bfdbfe";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-4, -6, 8, 14, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#fde68a";
+  ctx.beginPath();
+  ctx.arc(0, -1, 2.2 + Math.sin(t * 6) * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+  propeller(ctx, t, 0, 22, 5, "#bfdbfe");
+  levelDots(ctx, lv, 12, "#fde68a");
+}
+
+// Naga Laut: tubuh ular bersisik yang meliuk, kepala bertanduk di depan.
+// Lv2 + sirip punggung, Lv3 + janggut menyala, Lv4 + aura.
+function drawNaga(ctx: Ctx, t: number, lv: number): void {
+  const acc = "#2dd4bf";
+  if (lv >= 4) aura(ctx, "rgba(45, 212, 191, 0.3)", 40 + Math.sin(t * 5) * 3);
+  wake(ctx, t, 0, 26, 4 + lv, 2);
+
+  // sirip kiri-kanan
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.fillStyle = "#0f766e";
+    ctx.strokeStyle = "#99f6e4";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(4, -8);
+    ctx.lineTo(18 + lv * 2, 4 + Math.sin(t * 6) * 2);
+    ctx.lineTo(8, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // badan beruas, meliuk ke belakang
+  for (let i = 9; i >= 0; i--) {
+    const y = -12 + i * 4.2;
+    const x = Math.sin(t * 5 - i * 0.7) * (1.2 + i * 0.45);
+    const r = 7.5 - i * 0.55;
+    ctx.fillStyle = i % 2 ? "#0d9488" : "#14b8a6";
+    ctx.strokeStyle = "#042f2e";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(r, 2.2), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (lv >= 2 && i % 2 === 0) {
+      ctx.fillStyle = "#5eead4";
+      ctx.beginPath();
+      ctx.moveTo(x - 2, y - r + 1);
+      ctx.lineTo(x, y - r - 4);
+      ctx.lineTo(x + 2, y - r + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // kepala
+  ctx.fillStyle = "#14b8a6";
+  ctx.strokeStyle = acc;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(0, -30);
+  ctx.quadraticCurveTo(10, -24, 8, -12);
+  ctx.lineTo(-8, -12);
+  ctx.quadraticCurveTo(-10, -24, 0, -30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // tanduk
+  ctx.strokeStyle = "#fde68a";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * 5, -24);
+    ctx.quadraticCurveTo(side * 11, -28, side * 10, -36);
+    ctx.stroke();
+  }
+  // mata
+  ctx.fillStyle = "#fef08a";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(side * 4, -20, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // janggut / semburan di moncong
+  const glow = lv >= 3 ? 1 : 0.4;
+  ctx.shadowColor = acc;
+  ctx.shadowBlur = fx.glow ? 8 * glow : 0;
+  ctx.fillStyle = "#99f6e4";
+  ctx.beginPath();
+  ctx.arc(0, -29, 1.8 + lv * 0.3 + Math.sin(t * 8) * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  levelDots(ctx, lv, 6, "#ccfbf1");
+}
+
+// Putri Duyung: lambung kerang berusuk dengan ekor sirip dan mutiara di hidung.
+// Lv2 + kerang samping, Lv3 + mutiara bersinar, Lv4 + aura.
+function drawDuyung(ctx: Ctx, t: number, lv: number): void {
+  const acc = "#f0abfc";
+  if (lv >= 4) aura(ctx, "rgba(240, 171, 252, 0.3)", 40 + Math.sin(t * 5) * 3);
+  wake(ctx, t, 0, 26, 4 + lv, 3);
+
+  // sirip ekor
+  const sway = Math.sin(t * 5) * 4;
+  ctx.fillStyle = "#a855f7";
+  ctx.strokeStyle = "#f5d0fe";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(0, 14);
+  ctx.quadraticCurveTo(-10 + sway, 24, -14 + sway, 32);
+  ctx.quadraticCurveTo(-2 + sway, 28, 0, 26);
+  ctx.quadraticCurveTo(2 + sway, 28, 14 + sway, 32);
+  ctx.quadraticCurveTo(10 + sway, 24, 0, 14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // kerang samping (Lv2+)
+  if (lv >= 2) {
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = "#e879f9";
+      ctx.strokeStyle = "#fae8ff";
+      ctx.beginPath();
+      ctx.moveTo(side * 9, 2);
+      ctx.quadraticCurveTo(side * 22, -4, side * 20, 10);
+      ctx.quadraticCurveTo(side * 14, 14, side * 9, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // lambung kerang
+  const bg = ctx.createLinearGradient(-12, 0, 12, 0);
+  bg.addColorStop(0, "#86198f");
+  bg.addColorStop(0.5, "#f0abfc");
+  bg.addColorStop(1, "#86198f");
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = "#fdf4ff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -20);
+  ctx.quadraticCurveTo(15, -14, 13, 6);
+  ctx.quadraticCurveTo(8, 16, 0, 16);
+  ctx.quadraticCurveTo(-8, 16, -13, 6);
+  ctx.quadraticCurveTo(-15, -14, 0, -20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // usuk kerang
+  ctx.strokeStyle = "rgba(134, 25, 143, 0.7)";
+  ctx.lineWidth = 1.3;
+  for (const x of [-8, -4, 0, 4, 8]) {
+    ctx.beginPath();
+    ctx.moveTo(x * 0.3, 14);
+    ctx.lineTo(x * 1.15, -12 + Math.abs(x) * 0.7);
+    ctx.stroke();
+  }
+
+  // mutiara di hidung
+  const pr = 4 + (lv >= 3 ? 1.2 : 0) + Math.sin(t * 6) * 0.5;
+  ctx.shadowColor = "#ffffff";
+  ctx.shadowBlur = fx.glow ? (lv >= 3 ? 16 : 8) : 0;
+  const pg = ctx.createRadialGradient(-1.5, -26.5, 0.5, 0, -25, pr);
+  pg.addColorStop(0, "#ffffff");
+  pg.addColorStop(1, acc);
+  ctx.fillStyle = pg;
+  ctx.beginPath();
+  ctx.arc(0, -25, pr, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  levelDots(ctx, lv, 5, "#fdf4ff");
 }

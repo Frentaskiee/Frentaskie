@@ -34,6 +34,7 @@ npm run deploy
 | `src/bosses.ts` | Skrip bos berfase (`BOSS_SCRIPTS`, per id seni pixel) + serangan bertanda peringatan (tentakel, kolom cahaya) |
 | `src/hazards.ts` | Rintangan ciri khas map (dinding karang, puing, lava, gelap) |
 | `src/tracks.ts` | Lagu latar tiap map (data: BPM, tangga nada, pola) |
+| `src/pixels.ts`, `src/pixeldata.ts` | Gambar kapal dan kroco dari sprite pixel (data dihasilkan alat di `tools/bake-pixels.cjs` dari gambar vektor di `ships.ts` / `draw.ts`) |
 | `src/maps.ts` | Daftar map (`MAPS`) + pelukis latar |
 | `src/joystick.ts` | Joystick analog di panel kontrol |
 | `src/fx.ts` | Tingkat kualitas render + sprite cache |
@@ -87,3 +88,9 @@ memanggil musuh, dan membuat serangan bertanda peringatan. Bos tanpa skrip memak
 
 Tambah satu objek di `TRACKS` (`src/tracks.ts`) dengan kunci id map. Isinya BPM biasa dan BPM bos, nada dasar,
 tangga nada (semiton), derajat bas tiap birama, pola arpeggio, dan melodi 4 birama.
+
+## Menambah kapal
+
+Tambah objek di `SHIPS` (`src/ships.ts`), case di `pattern()` dan `drawShip()`, serta sprite beranda di
+`SURFACE_SUBS` (`src/sprites.ts`). Isi `unlock` dengan id map agar kapal terbuka setelah bos akhir map itu kalah.
+`perk` (`lava` / `light`) memberi kemampuan pasif.
