@@ -1,0 +1,23 @@
+{
+  "name": "tangkap-bintang",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash build.sh",
+    "dev": "wrangler dev",
+    "deploy": "bash build.sh && wrangler deploy",
+    "db:local": "wrangler d1 execute tangkap-bintang-db --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute tangkap-bintang-db --remote --file=schema.sql",
+    "build:css": "tailwindcss -i src/input.css -o public/app.css --minify",
+    "watch:css": "tailwindcss -i src/input.css -o public/app.css --watch"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "@tailwindcss/cli": "^4.1.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.6.0",
+    "wasm-pack": "^0.13.1",
+    "wrangler": "^4.0.0"
+  }
+}

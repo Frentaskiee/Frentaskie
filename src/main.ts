@@ -13,6 +13,10 @@ import {
   drawLevelUp,
   drawParticles,
   drawPowerUp,
+  drawShieldRing,
+  drawMagnetField,
+  drawEffectHud,
+  POWER_COLOR,
   drawStars,
   drawWeaponPips,
   levelColor,
@@ -47,6 +51,7 @@ import type {
   EnemyBullet,
   FloatText,
   Particle,
+  PowerKind,
   PowerUp,
   ScoreRow,
   Star,
@@ -395,6 +400,9 @@ async function main(): Promise<void> {
   let hazards: Hazard[] = [];
   let hazardTimer = 3;
   let slowT = 0; // sisa waktu kapal melambat (sinar beku)
+  let shield = 0; // muatan perisai (maks 2)
+  let chronoT = 0; // sisa waktu musuh melambat
+  let magnetT = 0; // sisa waktu magnet aktif
   let particles: Particle[] = [];
   let floats: FloatText[] = [];
   let combo = 0;
@@ -831,6 +839,9 @@ async function main(): Promise<void> {
     hazards = [];
     hazardTimer = 3;
     slowT = 0;
+    shield = 0;
+    chronoT = 0;
+    magnetT = 0;
     particles = [];
     floats = [];
     combo = 0;
@@ -1094,10 +1105,19 @@ async function main(): Promise<void> {
     shake = Math.max(shake, 0.12);
   }
 
+  // Senjata paling sering; sisanya langka. Perisai penuh tidak dijatuhkan lagi.
+  function rollPowerKind(): PowerKind {
+    const r = rng.next_f32();
+    if (r < 0.55) return "gun";
+    if (r < 0.75) return shield >= 2 ? "gun" : "shield";
+    if (r < 0.88) return "slow";
+    return "magnet";
+  }
+
   function dropPowerUp(e: { kind: number; x: number; y: number }): void {
     const chance = ENEMIES[e.kind]?.drop ?? 0.12;
     if (rng.next_f32() < chance) {
-      powerups.push({ x: e.x, y: e.y, r: 9, vy: 80, phase: rng.next_f32() * Math.PI * 2 });
+      powerups.push({ x: e.x, y: e.y, r: 9, vy: 80, phase: rng.next_f32() * Math.PI * 2, kind: rollPowerKind() });
     }
   }
 
@@ -1133,6 +1153,15 @@ async function main(): Promise<void> {
   }
 
   function hurtPlayer(): void {
+    if (shield > 0) {
+      shield--;
+      invuln = 1;
+      shake = 0.15;
+      burst(player.x, player.y, "#7dd3fc", 16);
+      popup(player.x, player.y - 24, shield > 0 ? "PERISAI!" : "PERISAI PECAH", "#7dd3fc");
+      sfx.pickup();
+      return;
+    }
     lives--;
     combo = 0; // kena tembak memutus kombo
     comboTimer = 0;
@@ -1193,7 +1222,10 @@ async function main(): Promise<void> {
   function spawnBoss(): void {
     const kind = bossKind(level);
     // bos di map yang lebih sulit sedikit lebih tebal (separuh dari pengali HP musuh biasa)
-    const hp = Math.round(bossHp(level) * (1 + (curMap().diff.hp - 1) * 0.5));
+    // Diukur: dengan senjata penuh bos tumbang 16-43 detik, dengan senjata lemah 5-8x lebih lama.
+    // Jadi HP bos ikut level senjata saat muncul supaya durasinya wajar untuk kedua keadaan.
+    const weaponScale = [0.55, 0.8, 1.15, 1.6][Math.min(Math.max(weapon, 1), 4) - 1];
+    const hp = Math.round(bossHp(level) * (1 + (curMap().diff.hp - 1) * 0.5) * weaponScale);
     boss = {
       x: W / 2,
       y: -70,
@@ -1480,6 +1512,9 @@ async function main(): Promise<void> {
   function update(dt: number): void {
     elapsed += dt;
     slowT = Math.max(0, slowT - dt);
+    chronoT = Math.max(0, chronoT - dt);
+    magnetT = Math.max(0, magnetT - dt);
+    const edt = chronoT > 0 ? dt * 0.5 : dt; // waktu musuh
     invuln = Math.max(0, invuln - dt);
     upFlash = Math.max(0, upFlash - dt);
     if (comboTimer > 0) {
@@ -1562,7 +1597,7 @@ async function main(): Promise<void> {
         }
       }
       for (let i = hazards.length - 1; i >= 0; i--) {
-        if (!stepHazard(hazards[i], dt, W, H)) hazards.splice(i, 1);
+        if (!stepHazard(hazards[i], edt, W, H)) hazards.splice(i, 1);
       }
     }
 
@@ -1586,16 +1621,16 @@ async function main(): Promise<void> {
     // gerak musuh
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      e.flash = Math.max(0, e.flash - dt);
+      e.flash = Math.max(0, e.flash - edt);
       if (e.kind === 3 || e.kind === 5) {
         // turun sampai holdY, bertahan sambil menembak, lalu pergi
         if (e.y < e.holdY) {
-          e.y += e.vy * dt;
+          e.y += e.vy * edt;
         } else if (e.dwell > 0) {
-          e.dwell -= dt;
+          e.dwell -= edt;
           e.x = e.baseX + Math.sin(elapsed * 1.4 + e.phase) * 36;
           e.x = Math.max(e.r, Math.min(W - e.r, e.x));
-          e.fireCd -= dt;
+          e.fireCd -= edt;
           if (e.fireCd <= 0) {
             fireEnemy(e);
             const shot = curMap().diff.shot;
@@ -1605,18 +1640,18 @@ async function main(): Promise<void> {
                 : Math.max(0.8, 1.6 - (level - 1) * 0.05)) / shot;
           }
         } else {
-          e.y += 150 * dt;
+          e.y += 150 * edt;
         }
       } else if (e.kind === 4) {
         // barakuda: mendekat, membidik, lalu menyambar lurus
         if (e.mode === 0) {
-          e.y += e.vy * 1.4 * dt;
+          e.y += e.vy * 1.4 * edt;
           if (e.y >= e.holdY) {
             e.mode = 1;
             e.timer = Math.max(0.45, 0.7 - level * 0.015);
           }
         } else if (e.mode === 1) {
-          e.timer -= dt;
+          e.timer -= edt;
           if (e.timer <= 0) {
             const a = aimAngle(e.x, e.y);
             const sp = 340 + level * 6;
@@ -1625,12 +1660,12 @@ async function main(): Promise<void> {
             e.mode = 2;
           }
         } else {
-          e.x += e.vx * dt;
-          e.y += e.vy * dt;
+          e.x += e.vx * edt;
+          e.y += e.vy * edt;
         }
       } else {
-        e.y += e.vy * dt;
-        e.x += e.vx * dt;
+        e.y += e.vy * edt;
+        e.x += e.vx * edt;
       }
       if (e.kind === 1) {
         e.x = e.baseX + Math.sin(elapsed * 2.2 + e.phase) * 50;
@@ -1639,7 +1674,7 @@ async function main(): Promise<void> {
       if (e.y - e.r * 2 > H || e.x < -50 || e.x > W + 50) enemies.splice(i, 1);
     }
 
-    if (boss) updateBoss(boss, dt);
+    if (boss) updateBoss(boss, edt);
 
     // peluru kena boss / musuh
     for (let i = bullets.length - 1; i >= 0; i--) {
@@ -1737,8 +1772,8 @@ async function main(): Promise<void> {
     // peluru musuh
     for (let i = eBullets.length - 1; i >= 0; i--) {
       const b = eBullets[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+      b.x += b.vx * edt;
+      b.y += b.vy * edt;
       if (b.y > H + 20 || b.y < -30 || b.x < -20 || b.x > W + 20) {
         eBullets.splice(i, 1);
         continue;
@@ -1754,9 +1789,30 @@ async function main(): Promise<void> {
     // power-up
     for (let i = powerups.length - 1; i >= 0; i--) {
       const p = powerups[i];
+      if (magnetT > 0) {
+        const mx = player.x - p.x;
+        const my = player.y - p.y;
+        const md = Math.hypot(mx, my);
+        if (md < 170 && md > 1) {
+          p.x += (mx / md) * 260 * dt;
+          p.y += (my / md) * 260 * dt;
+        }
+      }
       p.y += p.vy * dt;
       if (hit(player.x, player.y, player.r + 8, p.x, p.y, p.r)) {
-        if (weapon < MAX_WEAPON) {
+        if (p.kind === "shield") {
+          shield = Math.min(2, shield + 1);
+          popup(p.x, p.y - 12, "PERISAI", "#7dd3fc");
+          sfx.levelUp();
+        } else if (p.kind === "slow") {
+          chronoT = 5;
+          popup(p.x, p.y - 12, "WAKTU LAMBAT", "#c4b5fd");
+          sfx.levelUp();
+        } else if (p.kind === "magnet") {
+          magnetT = 8;
+          popup(p.x, p.y - 12, "MAGNET", "#fb923c");
+          sfx.levelUp();
+        } else if (weapon < MAX_WEAPON) {
           weapon++;
           upFlash = 0.8;
           sfx.levelUp();
@@ -1765,7 +1821,7 @@ async function main(): Promise<void> {
           popup(p.x, p.y - 12, "+25", "#bef264");
           sfx.pickup();
         }
-        burst(p.x, p.y, levelColor(weapon), 14);
+        burst(p.x, p.y, POWER_COLOR[p.kind] ?? levelColor(weapon), 14);
         powerups.splice(i, 1);
         updateHud();
       } else if (p.y - p.r > H) {
@@ -1807,6 +1863,8 @@ async function main(): Promise<void> {
       ctx.arc(player.x, player.y, player.r + 8 + Math.sin(elapsed * 14) * 1.5, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (shield > 0) drawShieldRing(ctx, player.x, player.y, player.r + 10, shield, elapsed);
+    if (magnetT > 0) drawMagnetField(ctx, player.x, player.y, elapsed);
     if (upFlash > 0) drawLevelUp(ctx, player.x, player.y, 1 - upFlash / 0.8, weapon);
     drawFloatTexts(ctx, floats);
 
@@ -1814,6 +1872,7 @@ async function main(): Promise<void> {
       const ratio = phase === "play" ? progress() : 1;
       drawLevelBar(ctx, W, ratio, phase === "boss" || phase === "warn" ? "#f43f5e" : "#67e8f9");
       drawWeaponPips(ctx, H, weapon);
+      drawEffectHud(ctx, W, H, shield, chronoT, magnetT);
     }
     drawCombo(ctx, W, combo, comboMultiplier(combo), comboTimer / COMBO_WINDOW);
     if (boss) drawBossBar(ctx, boss);

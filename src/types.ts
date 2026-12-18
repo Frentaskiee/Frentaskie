@@ -109,7 +109,10 @@ export interface Bullet {
   hits: object[]; // musuh yang sudah tertembus, supaya tidak kena dua kali
 }
 
+export type PowerKind = "gun" | "shield" | "slow" | "magnet";
+
 export interface PowerUp {
+  kind: PowerKind;
   x: number;
   y: number;
   r: number;

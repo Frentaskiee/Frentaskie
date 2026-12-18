@@ -144,7 +144,7 @@ export function drawHazards(c: Ctx, list: Hazard[], t: number, H: number): void 
       } else {
         c.save();
         c.translate(h.x, h.y);
-        c.rotate(h.rot);
+        c.rotate(Math.round(h.rot / (Math.PI / 2)) * (Math.PI / 2)); // kelipatan 90 derajat
         c.fillStyle = "#6b4a2b";
         c.fillRect(-12, -6, 24, 12);
         c.fillStyle = "#b08850";
@@ -174,11 +174,39 @@ export function drawHazards(c: Ctx, list: Hazard[], t: number, H: number): void 
   }
 }
 
-// Gelap total kecuali lingkaran cahaya di sekitar kapal.
+// Gelap total kecuali lingkaran cahaya di sekitar kapal. Tepinya berundak (pixel), bukan gradasi halus.
+const maskCache = new Map<number, HTMLCanvasElement>();
+function darkMask(r: number): HTMLCanvasElement {
+  let m = maskCache.get(r);
+  if (m) return m;
+  const cell = 4;
+  const n = Math.ceil((r * 2) / cell);
+  m = document.createElement("canvas");
+  m.width = m.height = n * cell;
+  const c = m.getContext("2d");
+  if (c) {
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const d = Math.hypot((i + 0.5) * cell - r, (j + 0.5) * cell - r) / r;
+        const a = d < 0.45 ? 0 : d < 0.62 ? 0.3 : d < 0.8 ? 0.62 : d < 1 ? 0.84 : 0.93;
+        if (a === 0) continue;
+        c.fillStyle = `rgba(1,3,18,${a})`;
+        c.fillRect(i * cell, j * cell, cell, cell);
+      }
+    }
+  }
+  maskCache.set(r, m);
+  return m;
+}
+
 export function drawDarkness(c: Ctx, W: number, H: number, x: number, y: number, r: number): void {
-  const g = c.createRadialGradient(x, y, r * 0.45, x, y, r);
-  g.addColorStop(0, "rgba(1,3,18,0)");
-  g.addColorStop(1, "rgba(1,3,18,0.93)");
-  c.fillStyle = g;
-  c.fillRect(0, 0, W, H);
+  const m = darkMask(r);
+  const left = Math.round((x - r) / 4) * 4;
+  const top = Math.round((y - r) / 4) * 4;
+  c.drawImage(m, left, top);
+  c.fillStyle = "rgba(1,3,18,0.93)";
+  c.fillRect(0, 0, W, Math.max(0, top)); // atas
+  c.fillRect(0, top + m.height, W, Math.max(0, H - top - m.height)); // bawah
+  c.fillRect(0, top, Math.max(0, left), m.height); // kiri
+  c.fillRect(left + m.width, top, Math.max(0, W - left - m.width), m.height); // kanan
 }

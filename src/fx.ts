@@ -63,7 +63,7 @@ export function blit(ctx: CanvasRenderingContext2D, s: Sprite, x: number, y: num
   const d = fx.dpr;
   if (rot === 0) {
     // transform dasar sudah scale(dpr), jadi pakai koordinat logis
-    ctx.drawImage(s.cv, x - s.w / 2, y - s.h / 2, s.w, s.h);
+    ctx.drawImage(s.cv, Math.round(x - s.w / 2), Math.round(y - s.h / 2), s.w, s.h); // bulat = tajam
     return;
   }
   const c = Math.cos(rot) * d;

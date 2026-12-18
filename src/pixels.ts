@@ -31,7 +31,7 @@ export function drawShipPixel(ctx: Ctx, id: string, x: number, y: number, t: num
   const arts = SHIP_PIXELS[id] ?? SHIP_PIXELS.kolibri;
   const lv = Math.min(Math.max(Math.round(level), 1), arts.length);
   const b = arts[lv - 1];
-  const f = Math.floor(t * 6) % 2;
+  const f = ((Math.floor(t * 6) % 2) + 2) % 2; // t bisa negatif
   const s = spriteOf(`${id}${lv}`, b, f, null);
   const tail = y + (b.dy + b.h / 2) * CELL * scale;
   const u = 2 * scale; // ukuran satu "piksel" gelembung / percikan
@@ -68,7 +68,7 @@ export function drawShipPixel(ctx: Ctx, id: string, x: number, y: number, t: num
 export function drawEnemyPixel(ctx: Ctx, e: Enemy, t: number): void {
   const b = ENEMY_PIXELS[e.kind] ?? ENEMY_PIXELS[0];
   // ranjau: lampu merah berkedip; yang lain: dua bingkai bergantian
-  const frame = e.kind === 6 ? (Math.sin(t * 6 + e.phase) > 0 ? 0 : 1) : Math.floor(t * 6 + e.phase) % 2;
+  const frame = e.kind === 6 ? (Math.sin(t * 6 + e.phase) > 0 ? 0 : 1) : ((Math.floor(t * 6 + e.phase) % 2) + 2) % 2;
 
   let tint: string | null = null;
   if (e.flash > 0) tint = "#ffffff";

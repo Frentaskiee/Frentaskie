@@ -834,21 +834,19 @@ export function drawStrikes(c: Ctx, list: Strike[], t: number, W: number): void 
     if (s.kind === "swing") {
       const [ex, ey] = swingEnd(s);
       if (s.warn > 0) c.globalAlpha = 0.25 + 0.25 * Math.sin(t * 28);
-      c.strokeStyle = s.dark ?? "#3a2614";
-      c.lineWidth = s.h;
-      c.lineCap = "round";
-      c.beginPath();
-      c.moveTo(s.x, s.y);
-      c.lineTo(ex, ey);
-      c.stroke();
+      // rantai dari kotak-kotak, kepala jangkar kotak besar
+      c.fillStyle = s.dark ?? "#3a2614";
+      const steps = Math.ceil(s.w / 6);
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        c.fillRect(Math.round((s.x + (ex - s.x) * k - s.h / 2) / 2) * 2, Math.round((s.y + (ey - s.y) * k - s.h / 2) / 2) * 2, s.h, s.h);
+      }
+      const hx = Math.round((ex - 13) / 2) * 2;
+      const hy = Math.round((ey - 13) / 2) * 2;
       c.fillStyle = s.color;
-      c.beginPath();
-      c.arc(ex, ey, 13, 0, Math.PI * 2);
-      c.fill();
+      c.fillRect(hx, hy, 26, 26);
       c.fillStyle = "#1e293b";
-      c.beginPath();
-      c.arc(ex, ey, 5, 0, Math.PI * 2);
-      c.fill();
+      c.fillRect(hx + 8, hy + 8, 10, 10);
       c.globalAlpha = 1;
       continue;
     }

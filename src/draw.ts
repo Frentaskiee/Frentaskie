@@ -13,6 +13,7 @@ import { BOSSES } from "./levels.js";
 import { blit, fx, sprite } from "./fx.js";
 import type { Sprite } from "./fx.js";
 import { drawEnemyPixel } from "./pixels.js";
+import { CELL, pixelPaint, snap } from "./pixelize.js";
 import { bossSprite, drawPixelSprite, miniBossSprite } from "./sprites.js";
 export { drawBossPixel, drawMiniBossPixel } from "./sprites.js";
 
@@ -45,8 +46,7 @@ export function drawStars(ctx: Ctx, stars: Star[], dot: string, count: number): 
       cur = k;
       ctx.fillStyle = dotFill[k];
     }
-    const sz = s.size * 1.6;
-    ctx.fillRect(s.x, s.y, sz, sz);
+    ctx.fillRect(snap(s.x), snap(s.y), s.size * 1.6 > 2.6 ? CELL * 2 : CELL, s.size * 1.6 > 2.6 ? CELL * 2 : CELL);
   }
 }
 
@@ -62,33 +62,30 @@ export function drawLevelUp(
   const color = levelColor(level);
   const ease = 1 - Math.pow(1 - p, 3);
   ctx.save();
-  ctx.translate(x, y);
   ctx.globalAlpha = Math.max(0, 1 - p);
-  ctx.strokeStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = fx.glow ? (14) : 0;
+  ctx.fillStyle = color;
 
-  ctx.lineWidth = 4 * (1 - p) + 1;
-  ctx.beginPath();
-  ctx.arc(0, -4, 16 + ease * 56, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.lineWidth = 2;
+  // cincin dari kotak-kotak kecil
+  const ringR = 16 + ease * 56;
+  const n = Math.max(12, Math.round(ringR / 2.5));
+  const sz = p < 0.5 ? CELL * 2 : CELL;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    ctx.fillRect(snap(x + Math.cos(a) * ringR) - sz / 2, snap(y - 4 + Math.sin(a) * ringR) - sz / 2, sz, sz);
+  }
+  // delapan sinar pendek
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.4;
     const r0 = 22 + ease * 30;
-    const r1 = r0 + 10 * (1 - p);
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * r0, -4 + Math.sin(a) * r0);
-    ctx.lineTo(Math.cos(a) * r1, -4 + Math.sin(a) * r1);
-    ctx.stroke();
+    for (let k = 0; k < 3; k++) {
+      const rr = r0 + k * 4 * (1 - p);
+      ctx.fillRect(snap(x + Math.cos(a) * rr), snap(y - 4 + Math.sin(a) * rr), CELL, CELL);
+    }
   }
 
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = color;
   ctx.font = "10px 'Press Start 2P', ui-monospace, monospace";
   ctx.textAlign = "center";
-  ctx.fillText(`SENJATA Lv ${level}`, 0, -46 - ease * 18);
+  ctx.fillText(`SENJATA Lv ${level}`, x, y - 46 - ease * 18);
   ctx.restore();
 }
 
@@ -501,12 +498,14 @@ function drawNautilus(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
 // Tiap jenis peluru dilukis SEKALI ke sprite (lengkap dengan cahaya), lalu
 // digambar dengan drawImage. Jauh lebih ringan daripada gradient + shadowBlur
 // per peluru per frame, terutama saat layar penuh peluru.
-function bulletSprite(b: Bullet): Sprite {
+function bulletSprite(b: Bullet, rk: number): Sprite {
   const pierce = b.pierce > 0 ? 1 : 0;
-  const key = `b|${b.kind}|${b.level}|${b.accent}|${b.r}|${pierce}`;
+  const key = `b|${b.kind}|${b.level}|${b.accent}|${b.r}|${pierce}|${rk}`;
   const r = b.r;
   const half = b.kind === "trident" ? 30 : b.kind === "laser" ? 40 : b.kind === "pearl" ? r * 2 + 20 : b.kind === "bubble" ? r * 1.5 + 30 : b.kind === "needle" ? 38 : b.kind === "plasma" ? r * 1.75 + 10 : b.kind === "missile" ? r * 2 + 30 : r * 3.4 + 10;
-  return sprite(key, half * 2, half * 2, (c) => {
+  const ang = b.kind === "plasma" ? rk * (Math.PI / 4) : rk * (Math.PI / 12);
+  return sprite(key, half * 2, half * 2, pixelPaint(half * 2, half * 2, (c) => {
+    c.rotate(ang);
     if (b.kind === "needle") paintNeedle(c, b);
     else if (b.kind === "plasma") paintPlasma(c, b);
     else if (b.kind === "missile") paintMissile(c, b);
@@ -515,14 +514,16 @@ function bulletSprite(b: Bullet): Sprite {
     else if (b.kind === "laser") paintLaser(c, b);
     else if (b.kind === "pearl") paintPearl(c, b);
     else paintBubble(c, b);
-  });
+  }));
 }
 
 export function drawBullet(ctx: Ctx, b: Bullet): void {
-  const s = bulletSprite(b);
-  // plasma berputar; yang lain menghadap arah geraknya
-  const rot = b.kind === "plasma" ? b.age * 5 : Math.atan2(b.vx, -b.vy);
-  blit(ctx, s, b.x, b.y, rot || 1e-6);
+  // Arah dibulatkan ke kelipatan 15 derajat (sprite pixel tidak diputar halus);
+  // plasma berputar lewat 8 bingkai; bola (gelembung, mutiara) tidak perlu diputar.
+  let rk = 0;
+  if (b.kind === "plasma") rk = Math.floor(b.age * 8) % 8;
+  else if (b.kind !== "bubble" && b.kind !== "pearl") rk = Math.round(Math.atan2(b.vx, -b.vy) / (Math.PI / 12));
+  blit(ctx, bulletSprite(b, rk), b.x, b.y);
 }
 
 // Gelembung (Kolibri): bola bening berkilap, ekornya gelembung kecil.
@@ -768,7 +769,9 @@ function paintBolt(c: Ctx, b: Bullet): void {
 // warna dari peluru pemain supaya langsung kebaca sebagai bahaya.
 export function drawEnemyBullet(ctx: Ctx, b: EnemyBullet, t: number): void {
   const half = b.r + 14;
-  const s = sprite(`eb|${b.r}`, half * 2, half * 2, (c) => {
+  const f = ((Math.floor(t * 6) % 2) + 2) % 2; // berputar 45 derajat bergantian
+  const s = sprite(`eb|${b.r}|${f}`, half * 2, half * 2, pixelPaint(half * 2, half * 2, (c) => {
+    c.rotate(f * (Math.PI / 4));
     const halo = c.createRadialGradient(0, 0, b.r * 0.5, 0, 0, half);
     halo.addColorStop(0, "rgba(244, 63, 94, 0.5)");
     halo.addColorStop(1, "rgba(244, 63, 94, 0)");
@@ -798,8 +801,8 @@ export function drawEnemyBullet(ctx: Ctx, b: EnemyBullet, t: number): void {
     c.beginPath();
     c.arc(0, 0, b.r + 0.5, 0, Math.PI * 2);
     c.stroke();
-  });
-  blit(ctx, s, b.x, b.y, t * 5 || 1e-6);
+  }));
+  blit(ctx, s, b.x, b.y);
 }
 
 // ---------- Skor: teks melayang dan kombo ----------
@@ -837,37 +840,133 @@ export function drawCombo(
   ctx.restore();
 }
 
-export function drawPowerUp(ctx: Ctx, p: PowerUp, t: number): void {
-  const pulse = p.r + Math.sin(t * 6 + p.phase) * 2;
-  ctx.save();
-  ctx.shadowColor = "#bef264";
-  ctx.shadowBlur = fx.glow ? (16) : 0;
-  ctx.fillStyle = "#65a30d";
-  ctx.strokeStyle = "#d9f99d";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, pulse, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+export const POWER_COLOR: Record<string, string> = {
+  gun: "#a3e635",
+  shield: "#38bdf8",
+  slow: "#a78bfa",
+  magnet: "#fb923c",
+};
 
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(p.x - 4, p.y);
-  ctx.lineTo(p.x + 4, p.y);
-  ctx.moveTo(p.x, p.y - 4);
-  ctx.lineTo(p.x, p.y + 4);
-  ctx.stroke();
+// Lambang di tengah power-up / HUD, dari kotak-kotak (u = ukuran satu kotak).
+function paintGlyph(c: Ctx, kind: string, u: number): void {
+  c.fillStyle = "#ffffff";
+  const R = (x: number, y: number, w: number, h: number): void => c.fillRect(x * u, y * u, w * u, h * u);
+  if (kind === "shield") {
+    R(-3, -4, 6, 4);
+    R(-3, 0, 6, 1);
+    R(-2, 1, 4, 1);
+    R(-1, 2, 2, 1);
+  } else if (kind === "slow") {
+    R(-3, -4, 6, 1); // jam pasir
+    R(-2, -3, 4, 1);
+    R(-1, -2, 2, 1);
+    R(-1, -1, 2, 2);
+    R(-1, 1, 2, 1);
+    R(-2, 2, 4, 1);
+    R(-3, 3, 6, 1);
+  } else if (kind === "magnet") {
+    R(-4, -3, 3, 4); // tapal kuda
+    R(1, -3, 3, 4);
+    R(-4, 1, 8, 2);
+    c.fillStyle = "#fca5a5";
+    R(-4, -3, 3, 1);
+    R(1, -3, 3, 1);
+  } else {
+    R(-4, -1, 8, 2); // plus
+    R(-1, -4, 2, 8);
+  }
+}
+
+export function drawPowerUp(ctx: Ctx, p: PowerUp, t: number): void {
+  // berdenyut lewat dua ukuran; dilukis sekali per jenis dan ukuran
+  const r = Math.round(p.r + (Math.sin(t * 6 + p.phase) > 0 ? 1.5 : -1.5));
+  const size = r * 2 + 16;
+  const col = POWER_COLOR[p.kind] ?? POWER_COLOR.gun;
+  const s = sprite(
+    `pu|${p.kind}|${r}`,
+    size,
+    size,
+    pixelPaint(size, size, (c) => {
+      c.fillStyle = col;
+      c.strokeStyle = "#ffffff";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(0, 0, r, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      paintGlyph(c, p.kind, 1.7);
+    }),
+  );
+  blit(ctx, s, p.x, p.y);
+}
+
+// Cincin perisai: satu lingkar kotak per muatan, celahnya berputar.
+export function drawShieldRing(ctx: Ctx, x: number, y: number, r: number, charges: number, t: number): void {
+  ctx.save();
+  for (let ring = 0; ring < charges; ring++) {
+    const rr = r + ring * 5;
+    const n = Math.round(rr * 1.1);
+    ctx.fillStyle = ring === 0 ? "#7dd3fc" : "#e0f2fe";
+    const off = Math.floor(t * 6 * (ring ? -1 : 1));
+    for (let i = 0; i < n; i++) {
+      if ((((i + off) % 3) + 3) % 3 === 0) continue;
+      const a = (i / n) * Math.PI * 2;
+      ctx.fillRect(snap(x + Math.cos(a) * rr) - CELL, snap(y + Math.sin(a) * rr) - CELL, CELL * 2, CELL * 2);
+    }
+  }
+  ctx.restore();
+}
+
+// Medan magnet: titik-titik yang bergerak ke dalam.
+export function drawMagnetField(ctx: Ctx, x: number, y: number, t: number): void {
+  ctx.save();
+  ctx.fillStyle = "#fb923c";
+  ctx.globalAlpha = 0.7;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + t * 0.8;
+    const rr = 60 - ((t * 40 + i * 9) % 40);
+    ctx.fillRect(snap(x + Math.cos(a) * rr), snap(y + Math.sin(a) * rr), CELL, CELL);
+  }
+  ctx.restore();
+}
+
+// Efek aktif: ikon kecil di kiri bawah dengan bar sisa waktu.
+export function drawEffectHud(ctx: Ctx, _w: number, h: number, shield: number, chrono: number, magnet: number): void {
+  const items: { kind: string; ratio: number; label: string }[] = [];
+  if (shield > 0) items.push({ kind: "shield", ratio: 1, label: `x${shield}` });
+  if (chrono > 0) items.push({ kind: "slow", ratio: chrono / 5, label: "" });
+  if (magnet > 0) items.push({ kind: "magnet", ratio: magnet / 8, label: "" });
+  if (!items.length) return;
+  ctx.save();
+  items.forEach((it, i) => {
+    const x = 22 + i * 32;
+    const y = h - 60;
+    ctx.fillStyle = "#04101c";
+    ctx.fillRect(x - 12, y - 12, 24, 24);
+    ctx.fillStyle = POWER_COLOR[it.kind];
+    ctx.fillRect(x - 10, y - 10, 20, 20);
+    ctx.save();
+    ctx.translate(x, y);
+    paintGlyph(ctx, it.kind, 1.5);
+    ctx.restore();
+    ctx.fillStyle = "#04101c";
+    ctx.fillRect(x - 12, y + 13, 24, 5);
+    ctx.fillStyle = POWER_COLOR[it.kind];
+    ctx.fillRect(x - 11, y + 14, Math.max(1, Math.round(22 * it.ratio)), 3);
+    if (it.label) {
+      ctx.fillStyle = "#fff";
+      ctx.font = "7px 'Press Start 2P', ui-monospace, monospace";
+      ctx.fillText(it.label, x - 6, y - 15);
+    }
+  });
   ctx.restore();
 }
 
 export function drawParticles(ctx: Ctx, ps: Particle[]): void {
   for (const p of ps) {
-    ctx.globalAlpha = Math.max(p.life * 1.6, 0);
+    ctx.globalAlpha = Math.ceil(Math.max(p.life * 1.6, 0) * 3) / 3; // pudar berundak
     ctx.fillStyle = p.color;
-    ctx.fillRect(p.x, p.y, 2, 2);
+    ctx.fillRect(snap(p.x), snap(p.y), CELL, CELL);
   }
   ctx.globalAlpha = 1;
 }
@@ -925,9 +1024,8 @@ function drawBossArt(ctx: Ctx, b: Boss, t: number): void {
     const charge = 1 - b.fireCd / 0.5;
     ctx.globalAlpha = 0.4 + 0.5 * charge;
     ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(b.x, b.y + r * 0.75, 3 + charge * 8, 0, Math.PI * 2);
-    ctx.fill();
+    const cs = snap(6 + charge * 14);
+    ctx.fillRect(snap(b.x - cs / 2), snap(b.y + r * 0.75 - cs / 2), cs, cs);
     ctx.globalAlpha = 1;
   }
 }
