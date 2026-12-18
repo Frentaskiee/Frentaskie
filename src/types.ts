@@ -19,7 +19,28 @@ export interface Enemy {
   timer: number;
 }
 
+// Serangan bos yang punya tanda peringatan (tentakel, kolom cahaya). Lihat bosses.ts.
+export interface Strike {
+  kind: "bar" | "col" | "swing"; // swing = jangkar berayun dari bos (x,y = poros, w = panjang)
+  x: number; // sisi kiri
+  y: number; // sisi atas
+  w: number;
+  h: number;
+  vx: number;
+  warn: number; // sisa waktu tanda peringatan
+  life: number; // sisa waktu aktif
+  color: string;
+  dark?: string; // warna badan tentakel (bar)
+  effect?: "slow"; // tidak melukai, hanya memperlambat kapal
+  track?: boolean; // kolom mengikuti kapal selama tanda peringatan
+  a?: number; // sudut ayunan: fase waktu
+  av?: number; // kecepatan fase ayunan
+  amp?: number; // simpangan ayunan (radian)
+}
+
 export interface Boss {
+  title: string; // nama yang ditampilkan (menurut map)
+  art: string; // id seni pixel bos (menurut map), lihat sprites.ts
   x: number;
   y: number;
   r: number;
@@ -38,6 +59,9 @@ export interface Boss {
   modeT: number;
   tx: number;
   dashCd: number;
+  strikes: Strike[];
+  aux: number; // pencacah serbaguna untuk skrip bos
+  aux2: number;
 }
 
 export interface Banner {

@@ -4,14 +4,8 @@
 
 type Wave = OscillatorType;
 
-// Progresi musik: Am - F - C - G, 8 langkah per akor.
-const BASS_ROOT = [55, 43.65, 65.41, 49];
-const CHORDS = [
-  [220, 261.63, 329.63],
-  [174.61, 220, 261.63],
-  [261.63, 329.63, 392],
-  [196, 246.94, 293.66],
-];
+import { DEFAULT_TRACK, TRACKS, stepEvents } from "./tracks.js";
+import type { Track } from "./tracks.js";
 
 export class Sfx {
   muted: boolean;
@@ -23,7 +17,8 @@ export class Sfx {
   private musicTimer: number | null = null;
   private nextNote = 0;
   private step = 0;
-  private bpm = 104;
+  private track: Track = TRACKS[DEFAULT_TRACK];
+  private intense = false;
 
   constructor(muted: boolean) {
     this.muted = muted;
@@ -106,9 +101,14 @@ export class Sfx {
 
   private noise(dur: number, vol: number, fromHz: number, toHz: number, delay = 0): void {
     const c = this.ctx;
+    if (!c || this.muted) return;
+    this.noiseAt(c.currentTime + delay, dur, vol, fromHz, toHz);
+  }
+
+  private noiseAt(t0: number, dur: number, vol: number, fromHz: number, toHz: number): void {
+    const c = this.ctx;
     const m = this.master;
-    if (!c || !m || !this.noiseBuf || this.muted) return;
-    const t0 = c.currentTime + delay;
+    if (!c || !m || !this.noiseBuf) return;
     const src = c.createBufferSource();
     src.buffer = this.noiseBuf;
     const f = c.createBiquadFilter();
@@ -212,8 +212,17 @@ export class Sfx {
   }
 
   // ---------- Musik latar ----------
+  // Bos: lagu map yang sama, lebih cepat dan dengan drum penuh.
   setIntense(on: boolean): void {
-    this.bpm = on ? 132 : 104;
+    this.intense = on;
+  }
+
+  // Pilih lagu menurut id map. Aman dipanggil kapan saja (musik berjalan terus).
+  setTrack(id: string): void {
+    const t = TRACKS[id] ?? TRACKS[DEFAULT_TRACK];
+    if (t === this.track) return;
+    this.track = t;
+    this.step = 0;
   }
 
   startMusic(): void {
@@ -235,7 +244,7 @@ export class Sfx {
   private schedule(): void {
     const c = this.ctx;
     if (!c || !this.musicOn) return;
-    const dur = 60 / this.bpm / 2;
+    const dur = 60 / (this.intense ? this.track.bossBpm : this.track.bpm) / 2;
     while (this.nextNote < c.currentTime + 0.3) {
       if (!this.muted) this.playStep(this.step, this.nextNote, dur);
       this.nextNote += dur;
@@ -244,13 +253,11 @@ export class Sfx {
   }
 
   private playStep(step: number, t: number, dur: number): void {
-    const bar = Math.floor(step / 8);
-    const inBar = step % 8;
-    const root = BASS_ROOT[bar] ?? 55;
-    const chord = CHORDS[bar] ?? CHORDS[0] ?? [220, 261.63, 329.63];
-    if (inBar === 0 || inBar === 4) this.toneAt(t, root, dur * 1.8, "triangle", 0.04);
-    if (inBar === 3 || inBar === 6) this.toneAt(t, root * 1.5, dur * 1.2, "triangle", 0.03);
-    const note = chord[(inBar * 2) % chord.length] ?? 220;
-    this.toneAt(t, note * (inBar % 2 === 0 ? 1 : 2), dur * 0.9, "sine", 0.013);
+    for (const ev of stepEvents(this.track, step, this.intense)) {
+      if (ev.k === "tone") this.toneAt(t, ev.f, dur * ev.len, ev.wave, ev.vol);
+      else if (ev.k === "kick") this.toneAt(t, 150, 0.14, "sine", 0.09, 45);
+      else if (ev.k === "snare") this.noiseAt(t, 0.11, 0.07, 5200, 900);
+      else this.noiseAt(t, 0.03, 0.035, 9000, 6000);
+    }
   }
 }

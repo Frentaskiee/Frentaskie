@@ -31,7 +31,11 @@ import {
   pickKind,
 } from "./levels.js";
 import { MAPS, drawBackground, mapIndex, paintThumb } from "./maps.js";
-import { ICONS, buildScene, renderMenuGrid, renderPicks, shipPortrait } from "./menu.js";
+import { BOSS_SCRIPTS, drawStrikes, stepStrike, strikeActive, strikeHits } from "./bosses.js";
+import type { BossHost } from "./bosses.js";
+import { HAZARD_TRAITS, drawDarkness, drawHazards, hazardActive, hazardInterval, hitsCircle, spawnHazard, stepHazard } from "./hazards.js";
+import type { Hazard } from "./hazards.js";
+import { ICONS, bossIcon, buildScene, miniBossIcon, miniSkullIcon, renderMenuGrid, renderPicks, updateSceneSub } from "./menu.js";
 import type { MenuState } from "./menu.js";
 import { SHIPS, drawShip, pattern, shipIndex } from "./ships.js";
 import type { ShipDef } from "./ships.js";
@@ -60,6 +64,7 @@ const SHIP_KEY = "selam-samudra-ship";
 const LEVEL_KEY = "selam-samudra-level";
 const UNLOCK_KEY = "selam-samudra-unlocked";
 const MAP_KEY = "selam-samudra-map";
+const PROG_KEY = "selam-samudra-progress";
 const QUALITY_KEY = "selam-samudra-quality";
 const AUTOTIER_KEY = "selam-samudra-autotier";
 const HAND_KEY = "selam-samudra-hand";
@@ -106,6 +111,43 @@ function migrateKeys(): void {
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+// Progres tiap map: u = level tertinggi yang terbuka, c = bos akhir sudah dikalahkan.
+interface MapProgress {
+  u: number;
+  c: boolean;
+}
+type ProgressMap = Record<string, MapProgress>;
+
+function saveProgress(p: ProgressMap): void {
+  store.set(PROG_KEY, JSON.stringify(p));
+}
+
+function loadProgress(legacyMap: number): ProgressMap {
+  const data: ProgressMap = {};
+  const raw = store.get(PROG_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, Partial<MapProgress>>;
+      for (const m of MAPS) {
+        const v = parsed?.[m.id];
+        if (v && typeof v.u === "number") data[m.id] = { u: clamp(Math.floor(v.u), 1, LEVEL_COUNT), c: v.c === true };
+      }
+      return data;
+    } catch {
+      /* data rusak, mulai dari migrasi di bawah */
+    }
+  }
+  // Migrasi sekali: dulu progres level berlaku untuk semua map. Pindahkan ke map yang
+  // terakhir dipilih, dan anggap map sebelumnya sudah tamat supaya map itu tetap bisa dibuka.
+  const old = clamp(parseInt(store.get(UNLOCK_KEY) ?? "1", 10) || 1, 1, LEVEL_COUNT);
+  MAPS.forEach((m, i) => {
+    if (i < legacyMap) data[m.id] = { u: old, c: true };
+  });
+  data[MAPS[legacyMap].id] = { u: old, c: false };
+  saveProgress(data);
+  return data;
+}
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -197,7 +239,9 @@ async function main(): Promise<void> {
   // ---------- Elemen UI ----------
   // Pemandangan dan menu digambar dulu, sebelum wasm selesai dimuat,
   // supaya layar pertama langsung muncul.
-  buildScene(el("scene"));
+  const $app = el("app");
+  const $scene = el("scene");
+  buildScene($scene, SHIPS[shipIndex(store.get(SHIP_KEY))].id);
   const $menu = el("menu");
   const $overlay = el("overlay");
   const $stage = el("stage");
@@ -211,7 +255,6 @@ async function main(): Promise<void> {
   const $play = el<HTMLButtonElement>("btn-play");
   const $playLabel = el("play-label");
   const $bootMsg = el("boot-msg");
-  const $homeShip = el<HTMLImageElement>("home-ship");
   const $homeBest = el("home-best");
   const $menuPicks = el("menu-picks");
   const $menuGrid = el("menu-grid");
@@ -220,6 +263,9 @@ async function main(): Promise<void> {
   const $hwPause = el<HTMLButtonElement>("btn-hw-pause");
   const $hwSound = el<HTMLButtonElement>("btn-hw-sound");
   const $board = el("board");
+  const $boardMap = el("board-map");
+  const $boardPrev = el<HTMLButtonElement>("board-prev");
+  const $boardNext = el<HTMLButtonElement>("board-next");
   const $form = el<HTMLFormElement>("score-form");
   const $name = el<HTMLInputElement>("name");
   const $overTitle = el("over-title");
@@ -235,6 +281,8 @@ async function main(): Promise<void> {
   const $stHull = el("st-hull");
   const $stBullet = el("st-bullet");
   const $pick = el<HTMLButtonElement>("btn-pick");
+  const $levelsMapName = el("levels-map-name");
+  const $levelsMapTag = el("levels-map-tag");
   const $levelGrid = el("level-grid");
   const $levelInfo = el("level-info");
   const $levelPlay = el<HTMLButtonElement>("btn-level-play");
@@ -318,9 +366,13 @@ async function main(): Promise<void> {
 
   let selShip = shipIndex(store.get(SHIP_KEY));
   let selMap = mapIndex(store.get(MAP_KEY));
-  let unlocked = clamp(parseInt(store.get(UNLOCK_KEY) ?? "1", 10) || 1, 1, LEVEL_COUNT);
+  const prog = loadProgress(selMap);
+  const progOf = (i: number): MapProgress => prog[MAPS[i].id] ?? { u: 1, c: false };
+  if (selMap > 0 && !progOf(selMap - 1).c) selMap = 0; // map terkunci, balik ke map pertama
+  let unlocked = progOf(selMap).u;
   let selLevel = clamp(parseInt(store.get(LEVEL_KEY) ?? "1", 10) || 1, 1, unlocked);
   let shipView = selShip; // kapal yang sedang dilihat di menu
+  let boardMap = selMap; // map yang sedang dilihat di papan skor
 
   let state: GameState = "menu";
   let screen: "menu" | "game" = "menu";
@@ -337,6 +389,9 @@ async function main(): Promise<void> {
   let bullets: Bullet[] = [];
   let eBullets: EnemyBullet[] = [];
   let powerups: PowerUp[] = [];
+  let hazards: Hazard[] = [];
+  let hazardTimer = 3;
+  let slowT = 0; // sisa waktu kapal melambat (sinar beku)
   let particles: Particle[] = [];
   let floats: FloatText[] = [];
   let combo = 0;
@@ -404,18 +459,22 @@ async function main(): Promise<void> {
     }
   }
 
+  function applyHudTheme(): void {
+    const m = curMap();
+    $app.style.setProperty("--hud-bg", m.hud.bg);
+    $app.style.setProperty("--hud-accent", m.hud.accent);
+  }
+
   function menuState(): MenuState {
     const s = ship();
     const m = curMap();
     return {
       ship: s.name,
       shipId: s.id,
-      shipRole: s.role,
       map: m.name,
-      mapTag: m.tag,
-      mapSea: m.sea,
+      mapIndex: selMap,
       level: selLevel,
-      levelName: levelCfg(selLevel).name,
+      levelCount: LEVEL_COUNT,
       best,
       sound: !sfx.muted,
     };
@@ -424,10 +483,7 @@ async function main(): Promise<void> {
   function renderHome(): void {
     const st = menuState();
     $homeBest.textContent = String(best).padStart(6, "0");
-    if ($homeShip.dataset.ship !== st.shipId) {
-      $homeShip.dataset.ship = st.shipId;
-      $homeShip.src = shipPortrait(st.shipId);
-    }
+    updateSceneSub($scene, st.shipId);
     renderPicks($menuPicks, st);
     renderMenuGrid($menuGrid, st);
   }
@@ -480,7 +536,19 @@ async function main(): Promise<void> {
   }
 
   async function refreshBoard(): Promise<void> {
-    renderBoard(await fetchScores());
+    const target = boardMap;
+    $boardMap.textContent = MAPS[target].name.toUpperCase();
+    $board.innerHTML = "";
+    const loading = document.createElement("li");
+    loading.textContent = "Memuat…";
+    $board.appendChild(loading);
+    const rows = await fetchScores(MAPS[target].id);
+    if (target === boardMap) renderBoard(rows); // abaikan jawaban lama kalau map sudah diganti
+  }
+
+  function moveBoard(dir: number): void {
+    boardMap = (boardMap + dir + MAPS.length) % MAPS.length;
+    void refreshBoard();
   }
 
   function showBanner(text: string, sub: string, color: string, life = 2.4): void {
@@ -553,18 +621,73 @@ async function main(): Promise<void> {
   }
 
   // ---------- Menu: level ----------
-  const LV_BASE = "pixel-btn relative py-2.5 font-pixel text-[10px] after:absolute after:right-1 after:top-1 after:size-1.5";
+  const LV_BASE = "pixel-btn grid h-11 place-items-center font-pixel text-[10px]";
+  const LEVEL_ROWS = [
+    { label: "LEVEL 1-4: REGULER, MINI BOS DI 5", from: 1, to: 5 },
+    { label: "LEVEL 6-9: LEBIH KUAT, MINI BOS DI 10", from: 6, to: 10 },
+    { label: "LEVEL 11-14: ELIT, BOS DI 15", from: 11, to: 15 },
+  ];
+
+  const fmt = (n: number): string => String(n).replace(".", ",");
+
+  function levelTierInfo(n: number, m: (typeof MAPS)[number]): { desc: string; icon?: string } {
+    const [mb1, mb2] = m.miniBosses;
+    if (n === 5) return { desc: `Mini bos 1: ${mb1.name}.`, icon: miniBossIcon(mb1.id, 2) };
+    if (n === 10) return { desc: `Mini bos 2: ${mb2.name}.`, icon: miniBossIcon(mb2.id, 2) };
+    if (n === 15) return { desc: `Bos akhir: ${m.bossName} (3 fase serangan).`, icon: bossIcon(m.bossId, 2) };
+    if (n <= 4) return { desc: "Musuh reguler, belajar pola dasar map. Level 5 ada mini bos." };
+    if (n <= 9) return { desc: "Musuh lebih kuat, pola serangan bervariasi. Level 10 ada mini bos." };
+    return { desc: "Musuh elit (HP lebih besar, lebih sering menembak), tekanan naik tiap level. Level 15 bos akhir." };
+  }
+
   function renderLevels(): void {
+    const m = curMap();
+    $levelsMapName.textContent = m.name.toUpperCase();
+    $levelsMapTag.textContent = m.tag.toUpperCase();
+    $levelsMapTag.style.background = m.tagColor;
+
     let h = "";
-    for (let i = 1; i <= LEVEL_COUNT; i++) {
-      const boss = levelCfg(i).boss;
+    for (const row of LEVEL_ROWS) {
+      let cells = "";
+      for (let i = row.from; i <= row.to; i++) {
+        const isMini = i === 5 || i === 10;
+        const isFinal = i === 15;
+        const isSel = i === selLevel;
+        const isOpen = i <= unlocked;
+        const tone = isSel
+          ? "bg-sun text-ink"
+          : isOpen
+            ? isMini || isFinal
+              ? "bg-deep text-foam"
+              : "bg-lagoon text-ink"
+            : "bg-deep/75 text-foam/35";
+        const edge = isMini && !isSel ? "border-[#ff9a3c]" : "";
+        const content = isMini
+          ? `<span class="${isOpen ? "" : "opacity-40"}">${miniSkullIcon(2)}</span>`
+          : isFinal
+            ? `<span class="${isOpen ? "" : "opacity-35 grayscale"}">${bossIcon(m.bossId, 1.6)}</span>`
+            : `${i}`;
+        cells +=
+          `<button type="button" data-level="${i}" ${!isOpen ? "disabled" : ""} ` +
+          `class="${LV_BASE} ${tone} ${edge}">${content}</button>`;
+      }
       h +=
-        `<button type="button" data-level="${i}" ${i > unlocked ? "disabled" : ""} ` +
-        `class="${LV_BASE} ${i === selLevel ? "bg-sun text-ink" : "bg-deep text-foam"} ${boss ? "after:bg-coral" : ""}">${i}</button>`;
+        `<div>` +
+        `<div class="mb-1.5 font-pixel text-[6.5px] tracking-wide text-lagoon">${row.label}</div>` +
+        `<div class="grid grid-cols-5 gap-2">${cells}</div>` +
+        `</div>`;
     }
     $levelGrid.innerHTML = h;
-    const c = levelCfg(selLevel);
-    $levelInfo.textContent = `Level ${selLevel} · ${c.name}${c.boss ? " · Bos" : ""}`;
+
+    const info = levelTierInfo(selLevel, m);
+    $levelInfo.innerHTML =
+      `<div class="flex items-center gap-3">` +
+      (info.icon ? `<div class="grid size-10 shrink-0 place-items-center border-2 border-ink bg-abyss/80">${info.icon}</div>` : "") +
+      `<div class="min-w-0 flex-1">` +
+      `<div class="font-pixel text-[8px] text-sun">LEVEL ${selLevel}</div>` +
+      `<div class="mt-1 text-xs leading-snug text-foam/85">${info.desc}</div>` +
+      `<div class="mt-1 text-[11px] leading-snug text-lagoon">${m.desc} · HP x${fmt(m.diff.hp)} · Cepat x${fmt(m.diff.speed)} · Tembak x${fmt(m.diff.shot)}</div>` +
+      `</div></div>`;
   }
 
   function selectLevel(n: number): void {
@@ -575,29 +698,60 @@ async function main(): Promise<void> {
   }
 
   // ---------- Menu: map ----------
-  let mapsBuilt = false;
+  // Map terbuka setelah bos akhir map sebelumnya dikalahkan (sesuai teks di kartu map).
+  function isMapLocked(idx: number): boolean {
+    return idx > 0 && !progOf(idx - 1).c;
+  }
+
+  function mapProgressCount(idx: number): number {
+    return progOf(idx).u;
+  }
+
   function buildMapCards(): void {
-    mapsBuilt = true;
-    $mapList.innerHTML = MAPS.map(
-      (m, i) =>
-        `<button type="button" data-map="${i}" aria-pressed="false" class="pixel-btn group flex shrink-0 items-center gap-3 bg-deep p-2 text-left aria-pressed:bg-sun aria-pressed:text-ink">` +
-        `<canvas width="112" height="176" class="h-[88px] w-14 shrink-0 border-4 border-ink" data-thumb="${i}"></canvas>` +
-        `<span class="min-w-0 flex-1"><span class="block font-pixel text-[10px] leading-snug">${m.name}</span>` +
-        `<span class="mt-1.5 block text-[11px] leading-snug opacity-75">${m.desc}</span>` +
-        `<span class="mt-2 inline-block border-2 border-ink bg-ink/40 px-1.5 py-0.5 font-pixel text-[7px] group-aria-pressed:bg-ink group-aria-pressed:text-sun">${m.tag.toUpperCase()}</span></span>` +
-        `<span class="hidden font-pixel text-[8px] group-aria-pressed:block">DIPILIH</span></button>`,
-    ).join("");
+    $mapList.innerHTML = MAPS.map((m, i) => {
+      const locked = isMapLocked(i);
+      const prog = mapProgressCount(i);
+      const segs = Array.from(
+        { length: LEVEL_COUNT },
+        (_, k) => `<i class="block h-1.5 ${k < prog ? "bg-kelp" : "bg-ink/70"}"></i>`,
+      ).join("");
+      const middle = locked
+        ? `<span class="mt-1.5 block text-[10px] leading-snug text-foam/55">${m.unlockHint}</span>`
+        : `<span class="mt-1 block text-[11px] leading-tight text-foam/85">Bos: ${m.bossName}</span>` +
+          `<span class="mt-1.5 grid grid-cols-15 gap-[2px]">${segs}</span>`;
+      const right = locked
+        ? `<span class="grid size-11 shrink-0 place-items-center text-foam/45">${ICONS.lock}</span>`
+        : `<span class="grid size-11 shrink-0 place-items-center">${bossIcon(m.bossId, 2)}</span>`;
+
+      return (
+        `<button type="button" data-map="${i}" ${locked ? "disabled" : ""} aria-pressed="false" ` +
+        `class="pixel-btn group flex shrink-0 items-center gap-3 bg-deep/90 p-2 text-left transition-colors aria-pressed:border-sun aria-pressed:shadow-[0_0_0_2px_var(--color-sun),0_4px_0_var(--color-ink)]">` +
+        `<canvas width="88" height="88" class="size-14 shrink-0 border-2 border-ink ${locked ? "opacity-50 grayscale" : ""}" data-thumb="${i}"></canvas>` +
+        `<span class="min-w-0 flex-1">` +
+        `<span class="block truncate font-pixel text-[9px] leading-snug text-foam">${m.name.toUpperCase()}</span>` +
+        `<span class="mt-1 inline-block border-2 border-ink px-1.5 py-0.5 font-pixel text-[6px] text-ink" style="background:${m.tagColor}">${m.tag.toUpperCase()}</span>` +
+        `${middle}</span>` +
+        `${right}</button>`
+      );
+    }).join("");
     $mapList.querySelectorAll<HTMLCanvasElement>("canvas[data-thumb]").forEach((cv) => paintThumb(cv, MAPS[Number(cv.dataset.thumb)]));
   }
 
   function renderMaps(): void {
-    if (!mapsBuilt) buildMapCards();
+    buildMapCards();
     $mapList.querySelectorAll<HTMLElement>("button[data-map]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.map) === selMap)));
   }
 
   function selectMap(i: number): void {
-    selMap = clamp(i, 0, MAPS.length - 1);
+    const n = clamp(i, 0, MAPS.length - 1);
+    if (isMapLocked(n)) return;
+    selMap = n;
     store.set(MAP_KEY, MAPS[selMap].id);
+    unlocked = progOf(selMap).u;
+    selLevel = clamp(selLevel, 1, unlocked);
+    store.set(LEVEL_KEY, String(selLevel));
+    reset();
+    applyHudTheme();
     renderMaps();
   }
 
@@ -628,7 +782,10 @@ async function main(): Promise<void> {
     }
     if (v === "levels") renderLevels();
     if (v === "maps") renderMaps();
-    if (v === "scores") void refreshBoard();
+    if (v === "scores") {
+      boardMap = selMap;
+      void refreshBoard();
+    }
     if (v === "settings") syncSettingsUi();
   }
 
@@ -653,6 +810,9 @@ async function main(): Promise<void> {
     bullets = [];
     eBullets = [];
     powerups = [];
+    hazards = [];
+    hazardTimer = 3;
+    slowT = 0;
     particles = [];
     floats = [];
     combo = 0;
@@ -670,6 +830,7 @@ async function main(): Promise<void> {
     player.x = player.tx = W / 2;
     player.y = player.ty = H - 70;
     sfx.setIntense(false);
+    sfx.setTrack(curMap().id);
     clearShake();
     updateHud();
   }
@@ -680,6 +841,8 @@ async function main(): Promise<void> {
     levelScore = 0;
     phase = "play";
     spawnTimer = 1.2;
+    hazards = [];
+    hazardTimer = 3;
     showBanner(`LEVEL ${n}`, cfg.name, "#67e8f9", 2.2);
     updateHud();
   }
@@ -792,7 +955,7 @@ async function main(): Promise<void> {
 
   // ---------- Musuh biasa ----------
   function enemySpeed(): number {
-    return Math.min((95 + (level - 1) * 6 + progress() * 25) * cfg.speed, 320);
+    return Math.min((95 + (level - 1) * 6 + progress() * 25) * cfg.speed * curMap().diff.speed, 360);
   }
 
   function spawnInterval(): number {
@@ -802,7 +965,9 @@ async function main(): Promise<void> {
   function makeEnemy(kind: number, x: number, y: number, vy?: number, vx = 0): Enemy {
     const def = ENEMIES[kind];
     // musuh makin tebal tiap 5 level (teri tetap sekali tembak)
-    const hp = def.hp + (kind > 0 ? Math.floor((level - 1) / 5) : 0);
+    // lalu dikali pengali HP map (teri jadi dua tembakan di map terberat)
+    const mult = curMap().diff.hp;
+    const hp = kind > 0 ? Math.max(1, Math.round((def.hp + Math.floor((level - 1) / 5)) * mult)) : mult >= 2 ? 2 : 1;
     const e: Enemy = {
       kind,
       x,
@@ -890,7 +1055,7 @@ async function main(): Promise<void> {
     const sx = e.x;
     const sy = e.y + e.r * 1.4;
     const base = aimAngle(sx, sy);
-    const speed = Math.min(170 + (level - 1) * 10, 300);
+    const speed = Math.min((170 + (level - 1) * 10) * (1 + (curMap().diff.shot - 1) * 0.3), 340);
     if (e.kind === 5) {
       for (const o of [-0.35, 0, 0.35]) spawnEBullet(sx, sy, base + o, speed * 0.9, 4.5);
     } else {
@@ -902,7 +1067,7 @@ async function main(): Promise<void> {
 
   // Ranjau pecah jadi cincin peluru saat ditembak hancur.
   function ranjauBlast(e: Enemy): void {
-    const n = 8 + Math.floor(level / 5) * 2;
+    const n = 8 + Math.floor(level / 5) * 2 + Math.round((curMap().diff.shot - 1) * 3);
     const turn = rng.next_f32() * Math.PI;
     for (let i = 0; i < n; i++) {
       spawnEBullet(e.x, e.y, (i / n) * Math.PI * 2 + turn, 115, 4.5);
@@ -949,10 +1114,12 @@ async function main(): Promise<void> {
     clearTimer = 3;
     const bonus = 50 * level;
     score += bonus;
-    if (level + 1 > unlocked && level < LEVEL_COUNT) {
-      unlocked = level + 1;
-      store.set(UNLOCK_KEY, String(unlocked));
-    }
+    const mp = progOf(selMap);
+    if (level + 1 > mp.u && level < LEVEL_COUNT) mp.u = level + 1;
+    if (level >= LEVEL_COUNT) mp.c = true; // bos akhir map tumbang, map berikutnya terbuka
+    prog[curMap().id] = mp;
+    unlocked = mp.u;
+    saveProgress(prog);
     for (const eb of eBullets) burst(eb.x, eb.y, "#fda4af", 2);
     eBullets = [];
     invuln = Math.max(invuln, 2);
@@ -969,13 +1136,28 @@ async function main(): Promise<void> {
   // ---------- Boss ----------
   // 0 Anomali Ikan (level 5), 1 Anomali Marlin (10), 2 Anomali Kraken (15),
   // lalu berulang. Ikan dan marlin menyambar ke bawah setelah memberi tanda.
+  // Nama bos mengikuti map (sama seperti di menu level). Gambar bos masih dipakai bersama.
+  // Level 5/20/35.. = mini bos 1, 10/25.. = mini bos 2, 15/30.. = bos akhir.
+  function bossTitle(n: number): string {
+    const m = curMap();
+    const k = bossKind(n);
+    return k === 2 ? m.bossName : m.miniBosses[k].name;
+  }
+
+  function bossArtId(n: number): string {
+    const m = curMap();
+    const k = bossKind(n);
+    return k === 2 ? m.bossId : m.miniBosses[k].id;
+  }
+
   function spawnBoss(): void {
     const kind = bossKind(level);
-    const hp = bossHp(level);
+    // bos di map yang lebih sulit sedikit lebih tebal (separuh dari pengali HP musuh biasa)
+    const hp = Math.round(bossHp(level) * (1 + (curMap().diff.hp - 1) * 0.5));
     boss = {
       x: W / 2,
       y: -70,
-      r: kind === 1 ? 36 : kind === 0 ? 42 : 44,
+      r: kind === 2 ? 46 : 40,
       hp,
       maxHp: hp,
       phase: 1,
@@ -987,10 +1169,15 @@ async function main(): Promise<void> {
       minionCd: 4,
       ringTurn: 0,
       kind,
+      title: bossTitle(level),
+      art: bossArtId(level),
       mode: 0,
       modeT: 0,
       tx: W / 2,
-      dashCd: kind === 1 ? 5 : 6,
+      dashCd: BOSS_SCRIPTS[bossArtId(level)] ? 3.2 : kind === 1 ? 5 : 6,
+      strikes: [],
+      aux: 0,
+      aux2: 2.5,
     };
     sfx.setIntense(true);
   }
@@ -1034,6 +1221,30 @@ async function main(): Promise<void> {
     }
     sfx.bossShot();
   }
+
+  const bossHost: BossHost = {
+    W,
+    H,
+    player,
+    rand: () => rng.next_f32(),
+    bullet: (x, y, angle, speed, r) => spawnEBullet(x, y, angle, speed, r),
+    minion: (kind, x, y) => {
+      makeEnemy(kind, clamp(x, 20, W - 20), y);
+    },
+    shake: (s) => {
+      shake = Math.max(shake, s);
+    },
+    warn: () => sfx.warning(),
+    shot: () => sfx.bossShot(),
+    pull: (x, y, speed, dt) => {
+      const dx = x - player.tx;
+      const dy = y - player.ty;
+      const d = Math.hypot(dx, dy) || 1;
+      player.tx += (dx / d) * speed * dt;
+      player.ty += (dy / d) * speed * dt;
+      clampTarget();
+    },
+  };
 
   function bossMinions(b: Boss): void {
     makeEnemy(4, clamp(b.x - 50, 20, W - 20), b.y + 30);
@@ -1088,7 +1299,7 @@ async function main(): Promise<void> {
     const ph = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
     if (ph !== b.phase) {
       b.phase = ph;
-      showBanner(ph === 2 ? "FASE 2" : "FASE 3", "Anomali makin ganas!", "#fb923c", 1.6);
+      showBanner(ph === 2 ? "FASE 2" : "FASE 3", `${b.title} makin ganas!`, "#fb923c", 1.6);
       burst(b.x, b.y, "#fb923c", 30);
       shake = 0.35;
     }
@@ -1097,6 +1308,16 @@ async function main(): Promise<void> {
       if (b.y >= 92) {
         b.y = 92;
         b.entering = false;
+      }
+      return;
+    }
+
+    // bos dengan skrip sendiri (bosses.ts); sisanya memakai perilaku lama di bawah
+    const script = BOSS_SCRIPTS[b.art];
+    if (script) {
+      script.update(b, dt, bossHost);
+      for (let i = b.strikes.length - 1; i >= 0; i--) {
+        if (!stepStrike(b.strikes[i], dt, W, player.x)) b.strikes.splice(i, 1);
       }
       return;
     }
@@ -1138,7 +1359,7 @@ async function main(): Promise<void> {
   }
 
   function killBoss(b: Boss): void {
-    const name = BOSSES[b.kind]?.name ?? "Bos";
+    const name = b.title;
     boss = null;
     award(500, b.x, b.y, "#fbbf24");
     for (let i = 0; i < 6; i++) {
@@ -1218,6 +1439,7 @@ async function main(): Promise<void> {
 
   function update(dt: number): void {
     elapsed += dt;
+    slowT = Math.max(0, slowT - dt);
     invuln = Math.max(0, invuln - dt);
     upFlash = Math.max(0, upFlash - dt);
     if (comboTimer > 0) {
@@ -1232,11 +1454,13 @@ async function main(): Promise<void> {
     const dy = clamp((keys.down ? 1 : 0) - (keys.up ? 1 : 0) + stick.y, -1, 1);
     if (dx !== 0 || dy !== 0) {
       const k = sh.agility / 22;
-      player.tx += dx * 340 * k * dt;
-      player.ty += dy * 300 * k * dt;
+      const slow = slowT > 0 ? 0.5 : 1;
+      player.tx += dx * 340 * k * slow * dt;
+      player.ty += dy * 300 * k * slow * dt;
       clampTarget();
     }
-    const follow = 1 - Math.exp(-dt * sh.agility);
+    // Samudra Es: kapal meluncur, menyusul target lebih lambat
+    const follow = 1 - Math.exp(-dt * sh.agility * (curMap().trait === "ice" ? 0.33 : 1));
     player.x += (player.tx - player.x) * follow;
     player.y += (player.ty - player.y) * follow;
 
@@ -1254,7 +1478,7 @@ async function main(): Promise<void> {
       if (cfg.boss) {
         phase = "warn";
         bossWarn = 2.6;
-        showBanner("PERINGATAN!", `${BOSSES[bossKind(level)].name} datang`, "#f43f5e", 2.6);
+        showBanner("PERINGATAN!", `${bossTitle(level)} datang`, "#f43f5e", 2.6);
         sfx.warning();
       } else {
         completeLevel();
@@ -1286,13 +1510,37 @@ async function main(): Promise<void> {
       }
     }
 
+    // rintangan ciri khas map (hanya muncul saat level biasa)
+    const trait = curMap().trait;
+    if (HAZARD_TRAITS.includes(trait)) {
+      if (phase === "play") {
+        hazardTimer -= dt;
+        if (hazardTimer <= 0) {
+          const hz = spawnHazard(trait, level, W, H, () => rng.next_f32(), player.x);
+          if (hz) hazards.push(hz);
+          hazardTimer = hazardInterval(trait, level);
+        }
+      }
+      for (let i = hazards.length - 1; i >= 0; i--) {
+        if (!stepHazard(hazards[i], dt, W, H)) hazards.splice(i, 1);
+      }
+    }
+
     // gerak peluru (rudal pelacak butuh daftar sasaran)
     const targets: { x: number; y: number }[] =
       sh.id === "siluman" ? [...enemies, ...(boss ? [boss] : [])] : [];
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       stepBullet(b, dt, targets);
-      if (b.y < -30 || b.x < -20 || b.x > W + 20 || b.age > 5) bullets.splice(i, 1);
+      if (b.y < -30 || b.x < -20 || b.x > W + 20 || b.age > 5) {
+        bullets.splice(i, 1);
+        continue;
+      }
+      // dinding karang dan puing menahan peluru
+      if (hazards.some((hz) => hz.solid && hazardActive(hz) && hitsCircle(hz, b.x, b.y, b.r))) {
+        burst(b.x, b.y, "#ffd2a1", 3);
+        bullets.splice(i, 1);
+      }
     }
 
     // gerak musuh
@@ -1310,10 +1558,11 @@ async function main(): Promise<void> {
           e.fireCd -= dt;
           if (e.fireCd <= 0) {
             fireEnemy(e);
+            const shot = curMap().diff.shot;
             e.fireCd =
-              e.kind === 5
+              (e.kind === 5
                 ? Math.max(1.2, 2.1 - (level - 1) * 0.06)
-                : Math.max(0.8, 1.6 - (level - 1) * 0.05);
+                : Math.max(0.8, 1.6 - (level - 1) * 0.05)) / shot;
           }
         } else {
           e.y += 150 * dt;
@@ -1405,18 +1654,41 @@ async function main(): Promise<void> {
       }
     }
 
-    // boss nabrak kapal (pedang marlin menjulur ke bawah)
-    if (boss && !boss.entering && invuln <= 0) {
-      let touch = hit(player.x, player.y, player.r, boss.x, boss.y, boss.r * 0.8);
-      if (!touch && boss.kind === 1) {
-        const sy = boss.y + boss.r * 0.9;
-        for (const f of [0.6, 1.2, 1.65]) {
-          if (hit(player.x, player.y, player.r, boss.x, sy + boss.r * f, 7)) touch = true;
-        }
+    // rintangan map kena kapal
+    if (invuln <= 0) {
+      for (let i = hazards.length - 1; i >= 0; i--) {
+        const hz = hazards[i];
+        if (!hazardActive(hz) || !hitsCircle(hz, player.x, player.y, player.r * 0.8)) continue;
+        burst(player.x, player.y, hz.kind === "lava" ? "#ff6b5b" : "#ffd2a1", 12);
+        if (hz.kind === "debris") hazards.splice(i, 1);
+        hurtPlayer();
+        if (lives <= 0) return;
+        break;
       }
+    }
+
+    // boss nabrak kapal
+    if (boss && !boss.entering && invuln <= 0) {
+      const touch = hit(player.x, player.y, player.r, boss.x, boss.y, boss.r * 0.8);
       if (touch) {
         hurtPlayer();
         if (lives <= 0) return;
+      }
+    }
+
+    // tentakel / kolom cahaya bos
+    if (boss) {
+      for (const s of boss.strikes) {
+        if (!strikeActive(s) || !strikeHits(s, player.x, player.y, player.r * 0.8)) continue;
+        if (s.effect === "slow") {
+          slowT = 2.5;
+          continue;
+        }
+        if (invuln > 0) continue;
+        burst(player.x, player.y, s.color, 12);
+        hurtPlayer();
+        if (lives <= 0) return;
+        break;
       }
     }
 
@@ -1468,16 +1740,31 @@ async function main(): Promise<void> {
     // Latar sudah menutup seluruh kanvas, jadi tidak perlu clearRect.
     drawBackground(ctx, W, H, m, bgScroll);
     drawStars(ctx, stars, m.dot, fx.stars);
+    if (hazards.length) drawHazards(ctx, hazards, elapsed, H);
     for (const p of powerups) drawPowerUp(ctx, p, elapsed);
     for (const e of enemies) drawEnemy(ctx, e, elapsed);
     if (boss) drawBoss(ctx, boss, elapsed);
     // percikan di bawah peluru, supaya peluru selalu paling jelas
     drawParticles(ctx, particles);
     for (const b of bullets) drawBullet(ctx, b);
+    // Palung Gelap: hanya sekitar kapal yang terlihat (peluru musuh tetap kelihatan)
+    // (dan fase 2 Pemakan Cahaya: layar ikut gelap)
+    if ((m.trait === "dark" && phase === "play") || (boss?.art === "pemakan_cahaya" && boss.phase === 2)) {
+      drawDarkness(ctx, W, H, player.x, player.y, 150);
+    }
+    // serangan bertanda peringatan harus tetap terlihat di tengah gelap
+    if (boss && boss.strikes.length) drawStrikes(ctx, boss.strikes, elapsed, W);
     for (const b of eBullets) drawEnemyBullet(ctx, b, elapsed);
 
     const ghost = invuln > 0 && Math.floor(elapsed * 16) % 2 === 0;
     drawShip(ctx, ship().id, player.x, player.y, elapsed, weapon, ghost);
+    if (slowT > 0) {
+      ctx.strokeStyle = "rgba(127,212,255,0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r + 8 + Math.sin(elapsed * 14) * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (upFlash > 0) drawLevelUp(ctx, player.x, player.y, 1 - upFlash / 0.8, weapon);
     drawFloatTexts(ctx, floats);
 
@@ -1668,6 +1955,11 @@ async function main(): Promise<void> {
     }
   });
 
+  // Fokus jendela hilang saat tombol ditekan: lepas semua tombol supaya kapal tidak jalan sendiri.
+  window.addEventListener("blur", () => {
+    keys.left = keys.right = keys.up = keys.down = false;
+  });
+
   window.addEventListener("keyup", (e) => {
     const dir = KEY_MAP[e.key];
     if (dir) keys[dir] = false;
@@ -1680,14 +1972,19 @@ async function main(): Promise<void> {
   // Browser baru boleh memutar audio setelah ada sentuhan pertama.
   document.addEventListener("pointerdown", () => sfx.unlock(), { passive: true });
 
+  // Cegah pinch-zoom bawaan Safari iOS di dalam game.
+  for (const evt of ["gesturestart", "gesturechange", "gestureend"]) {
+    document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+  }
+
   // ---------- Input: menu ----------
   function onPrimary(): void {
     if (state === "playing") return;
     if (state === "paused") resume();
     else if (screen === "menu" && menuView === "ships") {
       if (shipView !== selShip) pickShip();
-    } else if (screen === "menu" && menuView === "maps") {
-      start();
+    } else if (screen === "menu" && (menuView === "scores" || menuView === "settings")) {
+      return; // Spasi/Enter tidak memulai game dari layar ini
     } else start();
   }
 
@@ -1709,6 +2006,8 @@ async function main(): Promise<void> {
   $shipPrev.addEventListener("click", () => moveShip(-1));
   $shipNext.addEventListener("click", () => moveShip(1));
   $pick.addEventListener("click", pickShip);
+  $boardPrev.addEventListener("click", () => moveBoard(-1));
+  $boardNext.addEventListener("click", () => moveBoard(1));
 
   $levelGrid.addEventListener("click", (ev) => {
     const b = (ev.target as HTMLElement).closest("button");
@@ -1770,7 +2069,7 @@ async function main(): Promise<void> {
 
     submitted = true;
     store.set(NAME_KEY, name);
-    const ok = await submitScore(name, score);
+    const ok = await submitScore(name, score, curMap().id);
     if (ok) {
       $overText.textContent = "Skor terkirim.";
       setShown($form, false, "flex");
@@ -1778,10 +2077,12 @@ async function main(): Promise<void> {
       $overText.textContent = "Gagal kirim, coba lagi.";
       submitted = false;
     }
+    boardMap = selMap;
     await refreshBoard();
   });
 
   // ---------- Mulai ----------
+  applyHudTheme();
   reset();
   syncSoundUi();
   showView("home");

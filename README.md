@@ -31,6 +31,9 @@ npm run deploy
 | `src/input.css` | Tailwind v4: warna/font/animasi tema (`@theme`) dan komponen pixel (`pixel-box`, `pixel-btn`, ...) |
 | `public/index.html` | Layar game (HUD, kanvas, panel kontrol arcade) dan layar menu |
 | `src/menu.ts` | Daftar menu beranda (`MENU_ITEMS`) + pemandangan retro laut |
+| `src/bosses.ts` | Skrip bos berfase (`BOSS_SCRIPTS`, per id seni pixel) + serangan bertanda peringatan (tentakel, kolom cahaya) |
+| `src/hazards.ts` | Rintangan ciri khas map (dinding karang, puing, lava, gelap) |
+| `src/tracks.ts` | Lagu latar tiap map (data: BPM, tangga nada, pola) |
 | `src/maps.ts` | Daftar map (`MAPS`) + pelukis latar |
 | `src/joystick.ts` | Joystick analog di panel kontrol |
 | `src/fx.ts` | Tingkat kualitas render + sprite cache |
@@ -47,8 +50,9 @@ Daftar menu otomatis scroll kalau isinya banyak.
 
 Tambah satu objek di `MAPS` (`src/maps.ts`): warna laut, warna partikel, jenis
 dekorasi (`coral | kelp | ice | rock | plank | glow`), dan kecepatan gulir.
-Kartu di menu Map dan thumbnail-nya dibuat otomatis. Map saat ini hanya mengubah
-tampilan; efek gameplay per map bisa ditambahkan sebagai field baru di `MapDef`.
+Kartu di menu Map dan thumbnail-nya dibuat otomatis. Tiap map juga punya `diff` (pengali HP, kecepatan, dan tembakan musuh) dan
+`trait` (ciri khas: `reef`, `ice`, `debris`, `lava`, `dark`). Rintangan ada di `src/hazards.ts`;
+licin (`ice`) dan gelap (`dark`) ditangani di `src/main.ts`.
 
 ## Kontrol
 
@@ -72,3 +76,14 @@ tampilan; efek gameplay per map bisa ditambahkan sebagai field baru di `MapDef`.
 
 Font pixel (Press Start 2P) dimuat dari Google Fonts tanpa memblokir tampilan;
 kalau gagal dimuat, game memakai font monospace bawaan.
+
+## Menambah bos berskrip
+
+Tambah satu objek di `BOSS_SCRIPTS` (`src/bosses.ts`) dengan kunci id seni pixel bos
+(mis. `guardian_reef`). Skrip menerima `b.phase` (1..3) dan memakai `BossHost` untuk menembak,
+memanggil musuh, dan membuat serangan bertanda peringatan. Bos tanpa skrip memakai perilaku lama (sekarang semua bos map sudah berskrip).
+
+## Menambah lagu
+
+Tambah satu objek di `TRACKS` (`src/tracks.ts`) dengan kunci id map. Isinya BPM biasa dan BPM bos, nada dasar,
+tangga nada (semiton), derajat bas tiap birama, pola arpeggio, dan melodi 4 birama.

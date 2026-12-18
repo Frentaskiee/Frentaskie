@@ -3,16 +3,31 @@
 // lalu tiap frame cuma drawImage: 1 untuk dasar, 2 untuk dekorasi yang bergulir.
 
 import { fx } from "./fx.js";
+import type { Trait } from "./hazards.js";
 
 type Ctx = CanvasRenderingContext2D;
 
 export type DecoKind = "coral" | "kelp" | "ice" | "rock" | "plank" | "glow";
 
+export interface MiniBossInfo {
+  id: string;
+  name: string;
+}
+
 export interface MapDef {
   id: string;
   name: string;
   desc: string;
-  tag: string; // label kecil di kartu map
+  tag: string; // tingkat kesulitan (Mudah..Mimpi Buruk)
+  tagColor: string; // warna lencana kesulitan
+  bossId: string;
+  bossName: string;
+  miniBosses: [MiniBossInfo, MiniBossInfo]; // level 5 & level 10
+  unlockHint: string; // teks syarat membuka map
+  hud: {
+    bg: string; // warna latar HUD & panel
+    accent: string; // warna bingkai kanvas & label HUD
+  };
   sea: [string, string, string]; // atas, tengah, bawah
   ray: string; // "r,g,b" berkas cahaya
   rayA: number;
@@ -20,62 +35,118 @@ export interface MapDef {
   rise?: boolean; // partikel naik (mis. bara)
   scroll: number; // kecepatan gulir dekorasi (px/detik)
   deco: { kind: DecoKind; a: string; b: string; count: number };
+  // Pengali kesulitan musuh biasa: HP, kecepatan turun, dan tembakan (laju + kecepatan peluru).
+  diff: { hp: number; speed: number; shot: number };
+  trait: Trait; // ciri khas map (lihat hazards.ts)
 }
 
 export const MAPS: MapDef[] = [
   {
     id: "dalam",
     name: "Laut Dalam",
-    desc: "Biru tua yang tenang. Peta awal.",
-    tag: "Standar",
+    desc: "Peta belajar, tanpa rintangan.",
+    tag: "Mudah",
+    tagColor: "#4be08a",
+    bossId: "kraken",
+    bossName: "Kraken",
+    miniBosses: [
+      { id: "ubur_raja", name: "Ubur Raja" },
+      { id: "lampu_maut", name: "Lampu Maut" },
+    ],
+    unlockHint: "",
+    hud: { bg: "#0b2f4e", accent: "#1ec2b5" },
     sea: ["#0b5d7a", "#073d5c", "#020f1c"],
     ray: "165,243,252",
     rayA: 0.07,
     dot: "186,230,253",
     scroll: 20,
     deco: { kind: "kelp", a: "#0a4a52", b: "#128a78", count: 12 },
+    diff: { hp: 1, speed: 1, shot: 1 },
+    trait: "none",
   },
   {
     id: "terumbu",
-    name: "Terumbu Karang",
-    desc: "Perairan dangkal, jernih dan ramai.",
-    tag: "Cerah",
+    name: "Terumbu",
+    desc: "Dinding karang bergeser.",
+    tag: "Normal",
+    tagColor: "#1ec2b5",
+    bossId: "guardian_reef",
+    bossName: "Guardian Reef",
+    miniBosses: [
+      { id: "kepiting_karang", name: "Kepiting Karang" },
+      { id: "ikan_singa", name: "Ikan Singa" },
+    ],
+    unlockHint: "Kalahkan Kraken untuk membuka",
+    hud: { bg: "#09425a", accent: "#4be08a" },
     sea: ["#14a3b8", "#0b6e92", "#073a5c"],
     ray: "190,255,245",
     rayA: 0.11,
     dot: "220,255,250",
     scroll: 26,
     deco: { kind: "coral", a: "#ff6b8b", b: "#ffd23f", count: 13 },
+    diff: { hp: 1.25, speed: 1.1, shot: 1.15 },
+    trait: "reef",
   },
   {
     id: "es",
     name: "Samudra Es",
-    desc: "Gunung es raksasa di kiri dan kanan.",
-    tag: "Dingin",
+    desc: "Gerak kapal sedikit licin.",
+    tag: "Sulit",
+    tagColor: "#ffd23f",
+    bossId: "leviathan_beku",
+    bossName: "Leviathan Beku",
+    miniBosses: [
+      { id: "narwhal_tombak", name: "Narwhal Tombak" },
+      { id: "kristal_hidup", name: "Kristal Hidup" },
+    ],
+    unlockHint: "Kalahkan Guardian Reef untuk membuka",
+    hud: { bg: "#133457", accent: "#7fd4ff" },
     sea: ["#3a7ca5", "#1f4e79", "#0b2545"],
     ray: "220,240,255",
     rayA: 0.09,
     dot: "235,248,255",
     scroll: 24,
     deco: { kind: "ice", a: "#7fb4d6", b: "#dff3ff", count: 10 },
+    diff: { hp: 1.5, speed: 1.2, shot: 1.3 },
+    trait: "ice",
   },
   {
     id: "bangkai",
     name: "Kapal Karam",
-    desc: "Serpihan kapal tua di dasar laut.",
-    tag: "Suram",
+    desc: "Puing jatuh dari atas.",
+    tag: "Sangat Sulit",
+    tagColor: "#ff9a3c",
+    bossId: "kapten_karam",
+    bossName: "Kapten Karam",
+    miniBosses: [
+      { id: "hantu_jangkar", name: "Hantu Jangkar" },
+      { id: "gurita_meriam", name: "Gurita Meriam" },
+    ],
+    unlockHint: "Kalahkan Leviathan Beku untuk membuka",
+    hud: { bg: "#15332b", accent: "#f5cf8f" },
     sea: ["#1d4a3a", "#12332c", "#071a17"],
     ray: "190,230,150",
     rayA: 0.06,
     dot: "200,230,190",
     scroll: 18,
     deco: { kind: "plank", a: "#6b4a2b", b: "#b08850", count: 11 },
+    diff: { hp: 1.8, speed: 1.3, shot: 1.5 },
+    trait: "debris",
   },
   {
     id: "magma",
     name: "Palung Magma",
-    desc: "Ventilasi panas, bara naik ke atas.",
-    tag: "Panas",
+    desc: "Semburan lava dari dasar.",
+    tag: "Ekstrem",
+    tagColor: "#ff6b5b",
+    bossId: "naga_magma",
+    bossName: "Naga Magma",
+    miniBosses: [
+      { id: "kepiting_lava", name: "Kepiting Lava" },
+      { id: "ular_api", name: "Ular Api" },
+    ],
+    unlockHint: "Kalahkan Kapten Karam untuk membuka",
+    hud: { bg: "#320f17", accent: "#ff6b5b" },
     sea: ["#3a0d14", "#240812", "#10030a"],
     ray: "255,140,80",
     rayA: 0.06,
@@ -83,18 +154,31 @@ export const MAPS: MapDef[] = [
     rise: true,
     scroll: 22,
     deco: { kind: "rock", a: "#2b1216", b: "#ff7a2f", count: 10 },
+    diff: { hp: 2.2, speed: 1.4, shot: 1.7 },
+    trait: "lava",
   },
   {
     id: "palung",
     name: "Palung Gelap",
-    desc: "Nyaris gelap. Hanya cahaya hayati.",
-    tag: "Sulit dibaca",
+    desc: "Pandangan terbatas, gelap.",
+    tag: "Mimpi Buruk",
+    tagColor: "#b565f2",
+    bossId: "pemakan_cahaya",
+    bossName: "Pemakan Cahaya",
+    miniBosses: [
+      { id: "ikan_lentera", name: "Ikan Lentera" },
+      { id: "mata_dalam", name: "Mata Dalam" },
+    ],
+    unlockHint: "Kalahkan Naga Magma untuk membuka",
+    hud: { bg: "#0d1236", accent: "#b565f2" },
     sea: ["#0a0f2e", "#060a22", "#010312"],
     ray: "140,120,255",
     rayA: 0.05,
     dot: "120,255,230",
     scroll: 16,
     deco: { kind: "glow", a: "#2a2a6e", b: "#5dffd8", count: 16 },
+    diff: { hp: 2.6, speed: 1.5, shot: 2 },
+    trait: "dark",
   },
 ];
 

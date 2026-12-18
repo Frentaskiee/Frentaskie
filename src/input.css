@@ -79,6 +79,7 @@
     overscroll-behavior: none;
     -webkit-user-select: none;
     user-select: none;
+    -webkit-text-size-adjust: 100%;
     touch-action: manipulation;
   }
   button {
@@ -147,26 +148,24 @@
   text-shadow: 2px 2px 0 var(--color-ink);
 }
 
-/* Matahari retro dengan satu celah horizontal */
+/* Matahari senja polos (bulat penuh tanpa celah garis) */
 @utility sun-disc {
-  background: linear-gradient(var(--color-sun) 0 45%, #ff9a3c 45% 75%, var(--color-coral) 75%);
+  background: linear-gradient(var(--color-sun) 0 60%, #ffb347 60%);
   border-radius: 9999px;
-  -webkit-mask-image: linear-gradient(#000 0 56%, transparent 56% 64%, #000 64%);
-  mask-image: linear-gradient(#000 0 56%, transparent 56% 64%, #000 64%);
 }
 
 /* Garis ombak pixel yang diulang */
 @utility wave-strip {
-  height: 12px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12' shape-rendering='crispEdges'%3E%3Cpath fill='%23e9fff6' d='M0 4h8v4H0zM8 0h12v4H8zM20 4h8v4h-8zM28 8h12v4H28z'/%3E%3C/svg%3E");
+  height: 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%235eead4' fill-opacity='0.65' d='M0 2h8v2H0zM12 0h8v2h-8zM24 2h8v2h-8z'/%3E%3C/svg%3E");
   background-repeat: repeat-x;
 }
 
-/* Badan konsol arcade */
+/* Badan konsol arcade (mengikuti warna map) */
 @utility deck-body {
   background:
     repeating-linear-gradient(135deg, rgb(255 255 255 / 0.05) 0 8px, transparent 8px 16px),
-    linear-gradient(var(--color-ocean), var(--color-deep));
+    linear-gradient(color-mix(in srgb, var(--hud-accent, var(--color-ocean)) 38%, var(--hud-bg, var(--color-deep))), var(--hud-bg, var(--color-deep)));
 }
 
 /* Garis pemindai CRT, hanya dipakai di kualitas Tinggi */

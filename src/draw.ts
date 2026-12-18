@@ -12,6 +12,8 @@ import type {
 import { BOSSES } from "./levels.js";
 import { blit, fx, sprite } from "./fx.js";
 import type { Sprite } from "./fx.js";
+import { bossSprite, drawPixelSprite, miniBossSprite } from "./sprites.js";
+export { drawBossPixel, drawMiniBossPixel } from "./sprites.js";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -786,7 +788,69 @@ export function drawParticles(ctx: Ctx, ps: Particle[]): void {
 // ---------- Bos ----------
 // Warna berubah tiap fase. Bagian yang menyerang menyala terang sesaat sebelum
 // menembak, jadi pemain bisa membaca serangannya.
+// Bos bergambar pixel sesuai map (seni yang sama dengan di menu).
+// Kind 0 dan 1 = mini bos (level 5, 10), kind 2 = bos akhir (level 15).
+function bossSpr(b: Boss, tint: string | null): Sprite {
+  const final = b.kind === 2;
+  const art = final ? bossSprite(b.art) : miniBossSprite(b.art);
+  const px = final ? 6 : 5;
+  const w = Math.max(...art.rows.map((r) => r.length));
+  const h = art.rows.length;
+  return sprite(`boss:${final ? "f" : "m"}:${b.art}:${tint ?? "n"}`, w * px + 2, h * px + 2, (c) =>
+    drawPixelSprite(c, art, 0, 0, px, tint ?? false),
+  );
+}
+
+function drawBossArt(ctx: Ctx, b: Boss, t: number): void {
+  const r = b.r;
+  const col = b.phase === 1 ? "#67e8f9" : b.phase === 2 ? "#fb923c" : "#f43f5e";
+  const main = bossSpr(b, null);
+  const bob = b.mode === 0 ? Math.sin(t * 2.4) * 2 : 0;
+  const x = b.x - main.w / 2;
+  const y = b.y + bob - main.h / 2;
+
+  // jalur bahaya: bos membidik, lalu menyambar lurus ke bawah
+  if (b.mode === 1 && Math.sin(t * 36) > 0) {
+    ctx.fillStyle = "rgba(244, 63, 94, 0.28)";
+    ctx.fillRect(b.tx - 14, b.y + r, 28, 560);
+  }
+
+  // jejak saat menyambar
+  if (b.mode === 2) {
+    ctx.globalAlpha = 0.22;
+    for (let i = 1; i <= 3; i++) ctx.drawImage(main.cv, x, y - i * r * 0.55, main.w, main.h);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.shadowColor = col;
+  ctx.shadowBlur = fx.glow ? 18 : 0;
+  ctx.drawImage((b.flash > 0 ? bossSpr(b, "#ffffff") : main).cv, x, y, main.w, main.h);
+  ctx.shadowBlur = 0;
+
+  // fase 3: berkedip merah supaya terasa genting (tanpa glow, jadi hemat di HP lemah)
+  if (b.phase === 3 && b.flash <= 0) {
+    ctx.globalAlpha = 0.12 + 0.1 * Math.sin(t * 9);
+    ctx.drawImage(bossSpr(b, "#ff3b3b").cv, x, y, main.w, main.h);
+    ctx.globalAlpha = 1;
+  }
+
+  // jelang menembak: bola cahaya membesar di depan mulut/senjata
+  if (b.mode === 0 && b.fireCd > 0 && b.fireCd < 0.5) {
+    const charge = 1 - b.fireCd / 0.5;
+    ctx.globalAlpha = 0.4 + 0.5 * charge;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y + r * 0.75, 3 + charge * 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
 export function drawBoss(ctx: Ctx, b: Boss, t: number): void {
+  if (b.art) {
+    drawBossArt(ctx, b, t);
+    return;
+  }
   if (b.kind === 0) drawBossFish(ctx, b, t);
   else if (b.kind === 1) drawBossMarlin(ctx, b, t);
   else drawKraken(ctx, b, t);
@@ -1088,7 +1152,7 @@ export function drawBossBar(ctx: Ctx, b: Boss): void {
   ctx.textAlign = "center";
   ctx.font = "7px 'Press Start 2P', ui-monospace, monospace";
   ctx.fillStyle = "#cbd5e1";
-  ctx.fillText(BOSSES[b.kind]?.name.toUpperCase() ?? "BOS", x + w / 2, y - 5);
+  ctx.fillText((b.title || BOSSES[b.kind]?.name || "BOS").toUpperCase(), x + w / 2, y - 5);
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
   ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
   ctx.fillStyle = col;

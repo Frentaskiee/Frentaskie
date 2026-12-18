@@ -2,52 +2,31 @@
 // Menu dibuat dari daftar MENU_ITEMS, jadi menambah fitur baru (misi, toko,
 // galeri, dll) cukup menambah satu objek di sini.
 
+import { MAPS, paintThumb } from "./maps.js";
 import { drawShip } from "./ships.js";
+import { BOSS_SPRITES, MINI_BOSS_SPRITES, MINI_SKULL, SURFACE_SUBS, pixelSvg } from "./sprites.js";
 import type { MenuView } from "./types.js";
 
-// ---------- Pixel art dari teks ----------
-const PAL: Record<string, string> = {
-  k: "#04101c",
-  y: "#ffd23f",
-  Y: "#e89a1d",
-  w: "#e9fff6",
-  c: "#1ec2b5",
-  C: "#12557d",
-  b: "#7fd4ff",
-  r: "#ff6b5b",
-  R: "#b8344a",
-  g: "#4be08a",
-  G: "#1f9a62",
-  o: "#ff9a3c",
-  p: "#b565f2",
-  s: "#f5cf8f",
-  S: "#c99a5b",
-};
-
-function bitmap(rows: string[], color: (ch: string) => string | null, px: number, cls = ""): string {
+// ---------- Ikon (8x8) ----------
+function icon(rows: string[], px = 3): string {
   const w = Math.max(...rows.map((r) => r.length));
   let rects = "";
   rows.forEach((row, y) => {
     let x = 0;
     while (x < row.length) {
-      const fill = color(row[x]);
-      if (!fill) {
+      if (row[x] !== "#") {
         x++;
         continue;
       }
       let e = x;
-      while (e < row.length && row[e] === row[x]) e++;
-      rects += `<rect x="${x}" y="${y}" width="${e - x}" height="1" fill="${fill}"/>`;
+      while (e < row.length && row[e] === "#") e++;
+      rects += `<rect x="${x}" y="${y}" width="${e - x}" height="1" fill="currentColor"/>`;
       x = e;
     }
   });
-  return `<svg class="${cls}" viewBox="0 0 ${w} ${rows.length}" width="${w * px}" height="${rows.length * px}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+  return `<svg class="shrink-0" viewBox="0 0 ${w} ${rows.length}" width="${w * px}" height="${rows.length * px}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
 }
 
-const sprite = (rows: string[], px: number, cls = ""): string => bitmap(rows, (ch) => PAL[ch] ?? null, px, cls);
-const icon = (rows: string[], px = 3): string => bitmap(rows, (ch) => (ch === "#" ? "currentColor" : null), px, "shrink-0");
-
-// ---------- Ikon (8x8) ----------
 export const ICONS = {
   play: icon(["#.......", "###.....", "#####...", "#######.", "#######.", "#####...", "###.....", "#......."]),
   ship: icon(["...##...", "...##...", ".######.", "########", "#.#.#.##", "########", ".######.", "#......#"]),
@@ -60,37 +39,49 @@ export const ICONS = {
   lock: icon(["..####..", ".#....#.", ".#....#.", "########", "########", "###..###", "###..###", "########"]),
   clock: icon([".######.", "#......#", "#..#...#", "#..#...#", "#..###.#", "#......#", ".######.", "........"]),
   back: icon(["...#....", "..##....", ".#######", "########", ".#######", "..##....", "...#....", "........"]),
-  heart: bitmap([".##..##.", "########", "########", "########", ".######.", "..####..", "...##..."], (c) => (c === "#" ? "currentColor" : null), 2, "shrink-0"),
+  heart: icon([".##..##.", "########", "########", "########", ".######.", "..####..", "...##..."], 2),
   pause: icon([".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", "........"]),
 };
+
+export function bossIcon(bossId: string, px = 3, cls = "shrink-0"): string {
+  return pixelSvg(BOSS_SPRITES[bossId] ?? BOSS_SPRITES.kraken, px, cls);
+}
+
+export function miniBossIcon(miniBossId: string, px = 2, cls = "shrink-0"): string {
+  return pixelSvg(MINI_BOSS_SPRITES[miniBossId] ?? MINI_BOSS_SPRITES.ubur_raja, px, cls);
+}
+
+export function miniSkullIcon(px = 3, cls = "shrink-0"): string {
+  return pixelSvg(MINI_SKULL, px, cls);
+}
 
 // ---------- Beranda ----------
 export interface MenuState {
   ship: string;
   shipId: string;
-  shipRole: string;
   map: string;
-  mapTag: string;
-  mapSea: [string, string, string];
+  mapIndex: number;
   level: number;
-  levelName: string;
+  levelCount: number;
   best: number;
   sound: boolean;
 }
 
-// Kartu pilihan di atas tombol MULAI. Tiap kartu membuka layar pilihannya.
+// Kartu pilihan di atas tombol MULAI: dibuat sederhana (label, gambar, nama).
 export function renderPicks(root: HTMLElement, s: MenuState): void {
-  const card = (go: string, tag: string, visual: string, name: string, sub: string): string =>
-    `<button type="button" data-go="${go}" class="pixel-btn flex min-w-0 flex-col items-center gap-1 bg-deep px-1 py-2 text-foam">` +
-    `<span class="font-pixel text-[6px] text-lagoon">${tag}</span>` +
-    `<span class="grid h-9 place-items-center">${visual}</span>` +
-    `<span class="w-full truncate font-pixel text-[7px] leading-tight text-sun">${name}</span>` +
-    `<span class="w-full truncate font-body text-[10px] leading-none text-foam/70">${sub}</span></button>`;
-  const sea = `linear-gradient(${s.mapSea[0]},${s.mapSea[1]},${s.mapSea[2]})`;
+  const card = (go: string, tag: string, visual: string, name: string): string =>
+    `<button type="button" data-go="${go}" class="flex min-w-0 flex-col items-center gap-1.5 border-2 border-lagoon bg-abyss/95 px-1.5 py-2 text-foam shadow-[inset_0_2px_0_rgb(255_255_255/0.08),0_4px_0_var(--color-ink)] transition-transform duration-75 active:translate-y-0.5">` +
+    `<span class="font-pixel text-[6px] tracking-wider text-lagoon">${tag}</span>` +
+    `<span class="grid h-10 place-items-center">${visual}</span>` +
+    `<span class="w-full truncate font-pixel text-[6.5px] leading-tight text-foam">${name}</span></button>`;
+
   root.innerHTML =
-    card("maps", "MAP", `<i class="block h-7 w-12 border-2 border-ink" style="background:${sea}"></i>`, s.map, s.mapTag) +
-    card("ships", "KAPAL", `<img src="${shipPortrait(s.shipId)}" alt="" class="h-9 w-9 object-contain">`, s.ship, s.shipRole) +
-    card("levels", "LEVEL", `<b class="font-pixel text-[16px] text-sun">${String(s.level).padStart(2, "0")}</b>`, `LV ${String(s.level).padStart(2, "0")}`, s.levelName);
+    card("maps", "MAP", `<canvas data-home-map width="96" height="56" class="h-10 w-16 border-2 border-ink"></canvas>`, s.map.toUpperCase()) +
+    card("ships", "KAPAL", `<img src="${shipPortrait(s.shipId)}" alt="" class="h-10 w-10 object-contain">`, s.ship.toUpperCase()) +
+    card("levels", "LEVEL", `<b class="font-pixel text-[18px] leading-none text-lagoon">${String(s.level).padStart(2, "0")}</b>`, `DARI ${s.levelCount}`);
+
+  const mapCv = root.querySelector<HTMLCanvasElement>("canvas[data-home-map]");
+  if (mapCv && MAPS[s.mapIndex]) paintThumb(mapCv, MAPS[s.mapIndex]);
 }
 
 // Menu kecil di bawah MULAI. Tambah fitur baru = tambah satu objek di sini.
@@ -124,7 +115,7 @@ export function renderMenuGrid(root: HTMLElement, s: MenuState): void {
   root.innerHTML = h;
 }
 
-// Gambar kapal pilihan untuk beranda: dilukis sekali per kapal, lalu dipakai ulang.
+// Gambar kapal pilihan untuk kartu beranda: dilukis sekali per kapal, lalu dipakai ulang.
 const portraits = new Map<string, string>();
 export function shipPortrait(id: string): string {
   const hit = portraits.get(id);
@@ -142,73 +133,63 @@ export function shipPortrait(id: string): string {
   return url;
 }
 
-// ---------- Pemandangan beranda ----------
-const FISH = ["...ooo....", ".oooooo..o", "ooowkoooooo", ".oooooo..o", "...ooo...."];
-const FISH2 = ["...ppp....", ".pppppp..p", "pppwkppppp", ".pppppp..p", "...ppp...."];
-const CRAB = ["r..........r", "rr..rrrr..rr", ".r.rrrrrr.r.", "..rkrrrrkr..", "..rrrrrrrr..", ".r.r.rr.r.r.", "r..r....r..r"];
-const CORAL = [
-  "..r.....r...",
-  "..r.....r...",
-  "r.r..r..r.r.",
-  "rrr..r..rrr.",
-  ".rr.rrr.rr..",
-  "..rrrrrrr...",
-  "...rrrrr....",
-  "....rrr.....",
-  "....rrr.....",
-  "....rRr.....",
-];
-const KELP = ["g.", ".g", "g.", "Gg", "g.", ".g", "g.", "Gg", "g.", ".g", "g.", "Gg", "g.", ".g"];
-
-// Matahari terbenam: ubah angka di sini untuk menggeser atau mengecilkan.
+// ---------- Pemandangan beranda (senja polos + kapal selam di permukaan) ----------
 const SUNSET = {
-  skyH: 30, // % tinggi layar yang jadi langit
-  sky: "linear-gradient(#1a1040 0 35%,#5a2a86 35% 65%,#d8576f 65% 88%,#ffb35a 88%)",
-  sun: 90, // diameter matahari (px)
-  sink: 0.4, // bagian matahari yang tenggelam di bawah garis laut (0..1)
+  skyH: 38, // % tinggi layar yang jadi langit
+  sky: "linear-gradient(#26174a 0 28%,#692b6e 28% 55%,#d9536f 55% 80%,#ffa35b 80%)",
+  sun: 92, // diameter matahari (px)
+  sink: 0.44, // bagian matahari yang tenggelam di bawah garis laut (0..1)
 };
 const WATER =
-  "linear-gradient(#1b86ab 0 6%,#146f96 6% 16%,#0f5a80 16% 30%,#0b4568 30% 48%,#08324f 48% 68%,#06233b 68% 100%)";
+  "linear-gradient(#1b7fa4 0 8%,#14688c 8% 22%,#0f5375 22% 40%,#0b405d 40% 60%,#072d46 60% 80%,#041d31 80% 100%)";
 
-export function buildScene(root: HTMLElement): void {
-  // posisi dalam % tinggi layar
-  const bubbles = [8, 22, 35, 48, 61, 74, 86, 93]
-    .map(
-      (l, i) =>
-        `<i class="absolute bottom-[8%] block animate-bubble border-2 border-foam/70 bg-foam/10" style="left:${l}%;width:${6 + (i % 3) * 3}px;height:${6 + (i % 3) * 3}px;animation-delay:${-i * 0.9}s;animation-duration:${6 + (i % 4)}s"></i>`,
-    )
-    .join("");
+function surfaceSubMarkup(shipId: string): string {
+  const art = SURFACE_SUBS[shipId] ?? SURFACE_SUBS.kolibri;
+  return (
+    `<div class="animate-bob">${pixelSvg(art, 3, "block")}</div>` +
+    `<div class="mt-1 flex flex-col items-center gap-1 opacity-55" aria-hidden="true">` +
+    `<span class="block h-[2px] w-12 bg-sun/80"></span>` +
+    `<span class="block h-[2px] w-8 bg-sun/60"></span>` +
+    `<span class="block h-[2px] w-4 bg-sun/40"></span>` +
+    `</div>`
+  );
+}
 
-  const stars = [
-    [10, 4],
-    [28, 12],
-    [70, 6],
-    [88, 14],
+export function buildScene(root: HTMLElement, shipId = "kolibri"): void {
+  const dots = [
+    [12, 46],
+    [28, 54],
+    [45, 49],
+    [68, 58],
+    [84, 44],
+    [20, 66],
+    [56, 64],
+    [78, 70],
+    [35, 76],
+    [90, 60],
   ]
-    .map(([l, t], i) => `<i class="absolute block size-1 animate-blink bg-foam" style="left:${l}%;top:${t}%;animation-delay:${-i * 0.37}s"></i>`)
+    .map(([l, t], i) => `<i class="absolute block size-[2px] bg-foam/25" style="left:${l}%;top:${t}%;opacity:${0.2 + (i % 3) * 0.15}"></i>`)
     .join("");
 
   root.innerHTML = `
     <div class="absolute inset-x-0 top-0 overflow-hidden" style="height:${SUNSET.skyH}%;background:${SUNSET.sky}">
-      ${stars}
       <div class="absolute left-1/2 -translate-x-1/2 sun-disc" style="width:${SUNSET.sun}px;height:${SUNSET.sun}px;bottom:-${Math.round(SUNSET.sun * SUNSET.sink)}px"></div>
     </div>
     <div class="absolute inset-x-0 bottom-0" style="top:${SUNSET.skyH}%;background:${WATER}"></div>
-    <div class="absolute inset-x-0 overflow-hidden" style="top:calc(${SUNSET.skyH}% - 6px)"><div class="wave-strip w-[calc(100%+40px)] animate-wave"></div></div>
+    <div class="absolute inset-x-0 overflow-hidden" style="top:calc(${SUNSET.skyH}% - 3px)"><div class="wave-strip w-[calc(100%+32px)] animate-wave"></div></div>
 
-    <div class="absolute inset-x-0 h-[60%] opacity-[0.07]" style="top:${SUNSET.skyH}%;background:repeating-linear-gradient(100deg,#e9fff6 0 24px,transparent 24px 90px)"></div> style="background:repeating-linear-gradient(100deg,#e9fff6 0 24px,transparent 24px 90px)"></div>
+    <div class="absolute inset-x-0 h-[62%] opacity-[0.07]" style="top:${SUNSET.skyH}%;background:repeating-linear-gradient(102deg,#e9fff6 0 26px,transparent 26px 96px)"></div>
+    ${dots}
 
-    <div class="absolute left-0 top-[40%] animate-cruise-slow"><div class="animate-bob">${sprite(FISH2, 3)}</div></div>
-    <div class="absolute left-0 top-[68%] animate-cruise" style="animation-delay:-30s;animation-duration:30s"><div class="animate-bob">${sprite(FISH, 3)}</div></div>
-
-    ${bubbles}
-
-    <div class="absolute inset-x-0 bottom-0 h-[7%] bg-[#c99a5b]"><div class="h-1 bg-sand"></div></div>
-    <div class="absolute bottom-[6%] left-[4%] origin-bottom animate-sway">${sprite(CORAL, 5)}</div>
-    <div class="absolute bottom-[6%] left-[22%] origin-bottom animate-sway" style="animation-delay:-1s">${sprite(KELP, 5)}</div>
-    <div class="absolute bottom-[6%] right-[6%] origin-bottom animate-sway" style="animation-delay:-0.5s">${sprite(CORAL, 4)}</div>
-    <div class="absolute bottom-[6%] right-[24%] origin-bottom animate-sway" style="animation-delay:-1.7s">${sprite(KELP, 4)}</div>
-    <div class="absolute bottom-[6.5%] left-[40%] animate-crab">${sprite(CRAB, 3)}</div>
+    <div id="home-surface-sub" data-ship="${shipId}" class="absolute left-1/2 flex -translate-x-1/2 flex-col items-center" style="top:calc(${SUNSET.skyH}% - 18px)">
+      ${surfaceSubMarkup(shipId)}
+    </div>
   `;
 }
 
+export function updateSceneSub(root: HTMLElement, shipId: string): void {
+  const host = root.querySelector<HTMLElement>("#home-surface-sub");
+  if (!host || host.dataset.ship === shipId) return;
+  host.dataset.ship = shipId;
+  host.innerHTML = surfaceSubMarkup(shipId);
+}

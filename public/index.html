@@ -14,18 +14,18 @@
 <body class="m-0 h-dvh overflow-hidden bg-ink font-body text-foam antialiased select-none">
 
   <!-- ===================== LAYAR GAME ===================== -->
-  <div id="app" class="mx-auto flex h-dvh max-w-[480px] flex-col gap-2 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))]">
+  <div id="app" style="--hud-bg:var(--color-deep);--hud-accent:var(--color-lagoon)" class="mx-auto flex h-dvh max-w-[480px] flex-col gap-2 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))]">
 
-    <header class="pixel-box flex items-center justify-between gap-2 bg-deep px-3 py-1.5 font-pixel">
-      <div><div class="text-[7px] text-lagoon">SKOR</div><b id="score" class="text-[11px] text-sun">0</b></div>
+    <header class="pixel-box flex items-center justify-between gap-2 bg-(--hud-bg) px-3 py-1.5 font-pixel">
+      <div><div class="text-[7px] text-(--hud-accent)">SKOR</div><b id="score" class="text-[11px] text-sun">0</b></div>
       <div id="lives" class="flex gap-1 text-coral" aria-label="Nyawa"></div>
-      <div><div class="text-[7px] text-lagoon">LEVEL</div><b id="level" class="text-[11px]">1</b></div>
-      <div><div class="text-[7px] text-lagoon">REKOR</div><b id="best" class="text-[11px]">0</b></div>
+      <div><div class="text-[7px] text-(--hud-accent)">LEVEL</div><b id="level" class="text-[11px]">1</b></div>
+      <div><div class="text-[7px] text-(--hud-accent)">REKOR</div><b id="best" class="text-[11px]">0</b></div>
       <button id="btn-hud-pause" type="button" aria-label="Jeda" class="pixel-btn grid size-8 place-items-center bg-coral text-ink pointer-coarse:hidden"></button>
     </header>
 
-    <div id="stage" class="relative flex min-h-0 flex-1 items-center justify-center [container-type:size]">
-      <canvas id="game" class="relative block w-[min(100cqw,calc(100cqh*360/560))] h-[min(100cqh,calc(100cqw*560/360))] touch-none bg-abyss shadow-[0_0_0_4px_var(--color-ink),0_0_0_8px_var(--color-lagoon)]"></canvas>
+    <div id="stage" class="relative flex min-h-0 flex-1 touch-none items-center justify-center [container-type:size]">
+      <canvas id="game" class="relative block w-[min(100cqw,calc(100cqh*360/560))] h-[min(100cqh,calc(100cqw*560/360))] touch-none bg-abyss shadow-[0_0_0_4px_var(--color-ink),0_0_0_8px_var(--hud-accent)]"></canvas>
       <div id="scan" class="scanlines pointer-events-none absolute hidden w-[min(100cqw,calc(100cqh*360/560))] h-[min(100cqh,calc(100cqw*560/360))]"></div>
 
       <!-- Jeda / game over (di atas layar game) -->
@@ -43,7 +43,7 @@
           <h2 id="over-title" class="mb-2 font-pixel text-lg text-coral text-outline">GAME OVER</h2>
           <p id="over-text" class="mb-4 text-sm leading-relaxed text-foam/90"></p>
           <form id="score-form" class="mb-3 hidden gap-2">
-            <input id="name" maxlength="12" placeholder="Nama" autocomplete="off" class="min-w-0 flex-1 border-4 border-ink bg-abyss px-2 py-2 font-body text-sm text-foam placeholder:text-foam/40">
+            <input id="name" maxlength="12" placeholder="Nama" autocomplete="off" class="min-w-0 flex-1 border-4 border-ink bg-abyss px-2 py-2 font-body text-base text-foam placeholder:text-foam/40">
             <button type="submit" class="pixel-btn bg-kelp px-3 font-pixel text-[9px] text-ink">KIRIM</button>
           </form>
           <button id="btn-retry" type="button" class="pixel-btn block w-full bg-sun py-3 font-pixel text-[12px] text-ink">MAIN LAGI</button>
@@ -95,15 +95,12 @@
           <span>v2.0</span>
         </div>
 
-        <div class="pt-3 text-center">
+        <div class="pt-4 text-center">
           <h1 class="logo-shadow font-pixel text-[30px] leading-[1.2]"><span class="block text-foam">SELAM</span><span class="block text-sun">SAMUDRA</span></h1>
-          <p class="mt-3 font-pixel text-[7px] text-lagoon text-outline">≈ ARCADE KAPAL SELAM ≈</p>
         </div>
 
-        <!-- kapal pilihan user -->
-        <div class="flex min-h-0 flex-1 items-center justify-center py-2">
-          <img id="home-ship" alt="" class="h-full max-h-[170px] w-auto animate-bob object-contain">
-        </div>
+        <!-- ruang tengah terbuka agar kapal selam di permukaan terlihat jelas -->
+        <div class="min-h-0 flex-1"></div>
 
         <div class="pixel-box flex flex-col gap-3 bg-abyss/90 p-3">
           <!-- isi dibuat dari renderPicks di src/menu.ts -->
@@ -145,10 +142,13 @@
       <div data-v="levels" class="pixel-box hidden min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-abyss/95 p-3 my-2">
         <div class="flex items-center gap-3">
           <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
-          <h2 class="font-pixel text-[13px] text-sun text-outline">LEVEL</h2>
+          <div class="min-w-0">
+            <h2 id="levels-map-name" class="truncate font-pixel text-[13px] text-sun text-outline">LAUT DALAM</h2>
+            <span id="levels-map-tag" class="mt-1 inline-block border-2 border-ink bg-kelp px-1.5 py-0.5 font-pixel text-[6px] text-ink">MUDAH</span>
+          </div>
         </div>
-        <div id="level-grid" class="grid grid-cols-5 gap-2"></div>
-        <p id="level-info" class="min-h-[2.6em] text-sm leading-snug text-foam/90"></p>
+        <div id="level-grid" class="flex flex-col gap-2.5"></div>
+        <div id="level-info" class="border-2 border-lagoon/60 bg-deep/75 px-3 py-2.5 text-xs leading-relaxed text-foam/90"></div>
         <button id="btn-level-play" type="button" class="pixel-btn mt-auto w-full bg-sun py-3 font-pixel text-[12px] text-ink">MAIN</button>
       </div>
 
@@ -160,7 +160,7 @@
         </div>
         <!-- kartu dibuat dari MAPS di src/maps.ts -->
         <div id="map-list" class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain pb-1 pr-0.5"></div>
-        <button id="btn-map-play" type="button" class="pixel-btn w-full bg-sun py-3 font-pixel text-[12px] text-ink">MAIN</button>
+        <button id="btn-map-play" type="button" class="pixel-btn w-full bg-sun py-3 font-pixel text-[12px] text-ink">PILIH</button>
       </div>
 
       <!-- Papan skor -->
@@ -168,6 +168,11 @@
         <div class="flex items-center gap-3">
           <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
           <h2 class="font-pixel text-[13px] text-sun text-outline">PAPAN SKOR</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="board-prev" type="button" aria-label="Map sebelumnya" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean font-pixel text-[12px]">&lt;</button>
+          <div id="board-map" class="min-w-0 flex-1 truncate text-center font-pixel text-[9px] text-lagoon"></div>
+          <button id="board-next" type="button" aria-label="Map berikutnya" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean font-pixel text-[12px]">&gt;</button>
         </div>
         <ol id="board" class="m-0 list-decimal pl-7 text-sm leading-8"></ol>
       </div>
