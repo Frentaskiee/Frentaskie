@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#04101c">
+  <title>Selam Samudra</title>
+  <!-- Font pixel dimuat tanpa memblokir tampilan pertama; kalau gagal, pakai monospace -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="m-0 h-dvh overflow-hidden bg-ink font-body text-foam antialiased select-none">
+
+  <!-- ===================== LAYAR GAME ===================== -->
+  <div id="app" style="--hud-bg:var(--color-deep);--hud-accent:var(--color-lagoon)" class="mx-auto flex h-dvh max-w-[480px] flex-col gap-2 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))]">
+
+    <header class="pixel-box flex items-center justify-between gap-2 bg-(--hud-bg) px-3 py-1.5 font-pixel">
+      <div><div class="text-[7px] text-(--hud-accent)">SKOR</div><b id="score" class="text-[11px] text-sun">0</b></div>
+      <div id="lives" class="flex gap-1 text-coral" aria-label="Nyawa"></div>
+      <div><div class="text-[7px] text-(--hud-accent)">LEVEL</div><b id="level" class="text-[11px]">1</b></div>
+      <div><div class="text-[7px] text-(--hud-accent)">REKOR</div><b id="best" class="text-[11px]">0</b></div>
+      <button id="btn-hud-pause" type="button" aria-label="Jeda" class="pixel-btn grid size-8 place-items-center bg-coral text-ink pointer-coarse:hidden"></button>
+    </header>
+
+    <div id="stage" class="relative flex min-h-0 flex-1 touch-none items-center justify-center [container-type:size]">
+      <canvas id="game" class="relative block w-[min(100cqw,calc(100cqh*360/560))] h-[min(100cqh,calc(100cqw*560/360))] touch-none bg-abyss shadow-[0_0_0_4px_var(--color-ink),0_0_0_8px_var(--hud-accent)]"></canvas>
+      <div id="scan" class="scanlines pointer-events-none absolute hidden w-[min(100cqw,calc(100cqh*360/560))] h-[min(100cqh,calc(100cqw*560/360))]"></div>
+
+      <!-- Jeda / game over (di atas layar game) -->
+      <section id="overlay" class="absolute inset-0 z-10 hidden place-items-center bg-ink/70 p-4">
+        <div data-v="paused" class="pixel-box hidden w-full max-w-[300px] animate-pop bg-deep p-4 text-center">
+          <h2 class="mb-4 font-pixel text-lg text-sun text-outline">DIJEDA</h2>
+          <button id="btn-resume" type="button" class="pixel-btn block w-full bg-sun py-3 font-pixel text-[12px] text-ink">LANJUT</button>
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <button id="btn-pause-sound" type="button" class="pixel-btn bg-ocean py-2 font-pixel text-[8px]">SUARA</button>
+            <button id="btn-quit" type="button" class="pixel-btn bg-ocean py-2 font-pixel text-[8px]">MENU</button>
+          </div>
+        </div>
+
+        <div data-v="over" class="pixel-box hidden w-full max-w-[300px] animate-pop bg-deep p-4 text-center">
+          <h2 id="over-title" class="mb-2 font-pixel text-lg text-coral text-outline">GAME OVER</h2>
+          <p id="over-text" class="mb-4 text-sm leading-relaxed text-foam/90"></p>
+          <form id="score-form" class="mb-3 hidden gap-2">
+            <input id="name" maxlength="12" placeholder="Nama" autocomplete="off" class="min-w-0 flex-1 border-4 border-ink bg-abyss px-2 py-2 font-body text-base text-foam placeholder:text-foam/40">
+            <button type="submit" class="pixel-btn bg-kelp px-3 font-pixel text-[9px] text-ink">KIRIM</button>
+          </form>
+          <button id="btn-retry" type="button" class="pixel-btn block w-full bg-sun py-3 font-pixel text-[12px] text-ink">MAIN LAGI</button>
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <button id="btn-menu" type="button" class="pixel-btn bg-ocean py-2 font-pixel text-[8px]">MENU</button>
+            <button id="btn-over-board" type="button" class="pixel-btn bg-ocean py-2 font-pixel text-[8px]">SKOR</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Panel kontrol arcade: tampil di layar sentuh. Jari di sini, bukan di layar. -->
+    <footer id="deck" class="deck-body pixel-box hidden shrink-0 items-center justify-between gap-2 px-3 py-2">
+      <div id="deck-left" class="flex w-full items-center justify-between gap-2">
+        <div id="stick-zone" class="relative grid size-[118px] shrink-0 place-items-center" aria-label="Joystick">
+          <div class="absolute inset-0 rounded-full border-4 border-ink bg-abyss shadow-[inset_0_6px_0_rgb(0_0_0/0.5)]"></div>
+          <div class="absolute inset-4 rounded-full border-4 border-ink/70 bg-deep"></div>
+          <div id="stick-knob" class="relative size-[54px] rounded-full border-4 border-ink bg-coral shadow-[inset_-5px_-5px_0_rgb(0_0_0/0.28),inset_5px_5px_0_rgb(255_255_255/0.35),0_5px_0_var(--color-ink)] will-change-transform"></div>
+        </div>
+
+        <div class="flex min-w-0 flex-1 flex-col items-center gap-2" aria-hidden="true">
+          <div class="font-pixel text-[8px] leading-tight text-sun text-outline">SELAM<br>SAMUDRA</div>
+          <div class="grid grid-cols-6 gap-1.5">
+            <i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i>
+            <i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i>
+            <i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i>
+            <i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i><i class="size-1.5 rounded-full bg-ink/70"></i>
+          </div>
+        </div>
+
+        <div class="flex shrink-0 flex-col items-center gap-3">
+          <button id="btn-hw-pause" type="button" aria-label="Jeda" class="grid size-[52px] place-items-center rounded-full border-4 border-ink bg-coral text-ink shadow-[inset_-4px_-4px_0_rgb(0_0_0/0.28),inset_4px_4px_0_rgb(255_255_255/0.35),0_5px_0_var(--color-ink)] active:translate-y-1 active:shadow-[inset_-4px_-4px_0_rgb(0_0_0/0.28),0_1px_0_var(--color-ink)]"></button>
+          <button id="btn-hw-sound" type="button" aria-label="Suara" class="grid size-[40px] place-items-center rounded-full border-4 border-ink bg-sun text-ink shadow-[inset_-3px_-3px_0_rgb(0_0_0/0.28),inset_3px_3px_0_rgb(255_255_255/0.35),0_4px_0_var(--color-ink)] active:translate-y-1"></button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ===================== LAYAR MENU ===================== -->
+  <div id="menu" class="fixed inset-0 z-30 overflow-hidden bg-abyss">
+    <div id="scene" class="absolute inset-0"></div>
+
+    <div class="relative mx-auto flex h-full max-w-[480px] flex-col px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+
+      <!-- Beranda -->
+      <div data-v="home" class="flex min-h-0 flex-1 flex-col">
+        <div class="flex items-center justify-between font-pixel text-[7px] text-lagoon text-outline">
+          <span>REKOR <b id="home-best" class="text-foam">000000</b></span>
+          <span>v2.0</span>
+        </div>
+
+        <div class="pt-4 text-center">
+          <h1 class="logo-shadow font-pixel text-[30px] leading-[1.2]"><span class="block text-foam">SELAM</span><span class="block text-sun">SAMUDRA</span></h1>
+        </div>
+
+        <!-- ruang tengah terbuka agar kapal selam di permukaan terlihat jelas -->
+        <div class="min-h-0 flex-1"></div>
+
+        <div class="pixel-box flex flex-col gap-3 bg-abyss/90 p-3">
+          <!-- isi dibuat dari renderPicks di src/menu.ts -->
+          <div id="menu-picks" class="grid grid-cols-3 gap-2"></div>
+          <button id="btn-play" type="button" class="pixel-btn flex w-full items-center justify-center gap-3 bg-sun py-4 font-pixel text-[16px] text-ink">
+            <span id="play-icon"></span><span id="play-label">MULAI</span>
+          </button>
+          <p id="boot-msg" class="hidden text-center text-xs text-coral"></p>
+          <!-- isi dibuat dari MENU_ITEMS di src/menu.ts -->
+          <nav id="menu-grid" class="grid grid-cols-5 gap-2"></nav>
+        </div>
+      </div>
+
+      <!-- Pilih kapal -->
+      <div data-v="ships" class="pixel-box hidden min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-abyss/95 p-3 my-2">
+        <div class="flex items-center gap-3">
+          <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
+          <h2 class="font-pixel text-[13px] text-sun text-outline">KAPAL</h2>
+        </div>
+        <canvas id="ship-preview" class="block h-[170px] w-full border-4 border-ink bg-deep"></canvas>
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" id="ship-prev" aria-label="Sebelumnya" class="pixel-btn grid size-10 shrink-0 place-items-center bg-ocean font-pixel text-sm">&lt;</button>
+          <div class="min-w-0 text-center">
+            <div id="ship-name" class="font-pixel text-[13px] text-sun">Kolibri</div>
+            <div id="ship-role" class="mt-1 text-xs text-foam/70"></div>
+          </div>
+          <button type="button" id="ship-next" aria-label="Berikutnya" class="pixel-btn grid size-10 shrink-0 place-items-center bg-ocean font-pixel text-sm">&gt;</button>
+        </div>
+        <dl id="stats" class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-xs">
+          <dt class="text-foam/70">Daya</dt><dd id="st-power" class="flex gap-1"></dd>
+          <dt class="text-foam/70">Lincah</dt><dd id="st-agile" class="flex gap-1"></dd>
+          <dt class="text-foam/70">Nyawa</dt><dd id="st-hull" class="flex gap-1"></dd>
+          <dt class="text-foam/70">Peluru</dt><dd id="st-bullet" class="font-bold"></dd>
+        </dl>
+        <button id="btn-pick" type="button" class="pixel-btn mt-auto w-full bg-sun py-3 font-pixel text-[12px] text-ink">PILIH</button>
+      </div>
+
+      <!-- Pilih level -->
+      <div data-v="levels" class="pixel-box hidden min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-abyss/95 p-3 my-2">
+        <div class="flex items-center gap-3">
+          <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
+          <div class="min-w-0">
+            <h2 id="levels-map-name" class="truncate font-pixel text-[13px] text-sun text-outline">LAUT DALAM</h2>
+            <span id="levels-map-tag" class="mt-1 inline-block border-2 border-ink bg-kelp px-1.5 py-0.5 font-pixel text-[6px] text-ink">MUDAH</span>
+          </div>
+        </div>
+        <div id="level-grid" class="flex flex-col gap-2.5"></div>
+        <div id="level-info" class="border-2 border-lagoon/60 bg-deep/75 px-3 py-2.5 text-xs leading-relaxed text-foam/90"></div>
+        <button id="btn-level-play" type="button" class="pixel-btn mt-auto w-full bg-sun py-3 font-pixel text-[12px] text-ink">MAIN</button>
+      </div>
+
+      <!-- Pilih map -->
+      <div data-v="maps" class="pixel-box hidden min-h-0 flex-1 flex-col gap-3 bg-abyss/95 p-3 my-2">
+        <div class="flex items-center gap-3">
+          <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
+          <h2 class="font-pixel text-[13px] text-sun text-outline">PILIH MAP</h2>
+        </div>
+        <!-- kartu dibuat dari MAPS di src/maps.ts -->
+        <div id="map-list" class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain pb-1 pr-0.5"></div>
+        <button id="btn-map-play" type="button" class="pixel-btn w-full bg-sun py-3 font-pixel text-[12px] text-ink">PILIH</button>
+      </div>
+
+      <!-- Papan skor -->
+      <div data-v="scores" class="pixel-box hidden min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-abyss/95 p-3 my-2">
+        <div class="flex items-center gap-3">
+          <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
+          <h2 class="font-pixel text-[13px] text-sun text-outline">PAPAN SKOR</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="board-prev" type="button" aria-label="Map sebelumnya" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean font-pixel text-[12px]">&lt;</button>
+          <div id="board-map" class="min-w-0 flex-1 truncate text-center font-pixel text-[9px] text-lagoon"></div>
+          <button id="board-next" type="button" aria-label="Map berikutnya" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean font-pixel text-[12px]">&gt;</button>
+        </div>
+        <ol id="board" class="m-0 list-decimal pl-7 text-sm leading-8"></ol>
+      </div>
+
+      <!-- Setelan -->
+      <div data-v="settings" class="pixel-box hidden min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-abyss/95 p-3 my-2">
+        <div class="flex items-center gap-3">
+          <button type="button" data-go="home" aria-label="Kembali" class="pixel-btn grid size-9 shrink-0 place-items-center bg-ocean" data-icon="back"></button>
+          <h2 class="font-pixel text-[13px] text-sun text-outline">SETELAN</h2>
+        </div>
+
+        <section>
+          <h3 class="mb-2 font-pixel text-[8px] text-lagoon">SUARA</h3>
+          <div class="grid grid-cols-2 gap-2" data-setting="sound">
+            <button type="button" data-val="on" class="seg">NYALA</button>
+            <button type="button" data-val="off" class="seg">MATI</button>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="mb-1 font-pixel text-[8px] text-lagoon">KUALITAS GRAFIS</h3>
+          <p class="mb-2 text-[11px] leading-snug text-foam/60">Pilih Hemat kalau game terasa berat. Otomatis menurunkan sendiri kalau HP tidak kuat.</p>
+          <div class="grid grid-cols-3 gap-2" data-setting="quality">
+            <button type="button" data-val="low" class="seg">HEMAT</button>
+            <button type="button" data-val="auto" class="seg">OTOMATIS</button>
+            <button type="button" data-val="high" class="seg">TINGGI</button>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="mb-2 font-pixel text-[8px] text-lagoon">POSISI JOYSTICK</h3>
+          <div class="grid grid-cols-2 gap-2" data-setting="hand">
+            <button type="button" data-val="left" class="seg">KIRI</button>
+            <button type="button" data-val="right" class="seg">KANAN</button>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="mb-1 font-pixel text-[8px] text-lagoon">PANEL KONTROL</h3>
+          <p class="mb-2 text-[11px] leading-snug text-foam/60">Otomatis = muncul hanya di layar sentuh.</p>
+          <div class="grid grid-cols-2 gap-2" data-setting="deck">
+            <button type="button" data-val="auto" class="seg">OTOMATIS</button>
+            <button type="button" data-val="on" class="seg">SELALU</button>
+          </div>
+        </section>
+      </div>
+
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
